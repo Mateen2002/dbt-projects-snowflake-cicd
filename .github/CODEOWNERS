@@ -1,0 +1,11 @@
+# Default owners for all pull requests
+* @smdtech042 @Mateen2002
+
+# dbt project
+/dbt/ @smdtech042 @Mateen2002
+
+# Helper scripts
+/scripts/ @smdtech042 @Mateen2002
+
+# GitHub Actions and CI/CD
+/.github/ @smdtech042 @Mateen2002

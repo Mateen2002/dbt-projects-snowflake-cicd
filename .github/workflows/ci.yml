@@ -1,0 +1,196 @@
+name: dbt Snowflake CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+env:
+  PYTHON_VERSION: "3.11"
+  DBT_VERSION: "1.8.0"
+  MIN_REQUIRED_APPROVALS: "1"
+  REQUIRED_REVIEWERS: "smdtech042,Mateen2002"
+
+jobs:
+  code-review-required:
+    name: Code Review Required
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify required approvals
+        uses: actions/github-script@v8
+        env:
+          MIN_REQUIRED_APPROVALS: ${{ env.MIN_REQUIRED_APPROVALS }}
+          REQUIRED_REVIEWERS: ${{ env.REQUIRED_REVIEWERS }}
+        with:
+          script-path: .github/scripts/verify-pr-approval.js
+
+  # Stage 1: dbt Build & Syntax Validation
+  dbt-build-validate:
+    name: dbt Build & Validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dbt Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install dbt-core dbt-snowflake
+
+      - name: dbt Parse & Compile (Dry Run)
+        run: |
+          echo "Validating dbt project models and syntax..."
+          cd dbt
+          dbt parse
+          dbt compile --target dev || true
+
+  # Stage 2: Slim CI for Pull Requests
+  dbt-slim-ci:
+    name: dbt Slim CI (PR Test)
+    runs-on: ubuntu-latest
+    needs: [dbt-build-validate, code-review-required]
+    if: |
+      always() &&
+      needs.dbt-build-validate.result == 'success' &&
+      (github.event_name == 'push' || needs.code-review-required.result == 'success') &&
+      github.event_name == 'pull_request'
+    environment: ${{ github.base_ref == 'main' && 'prod' || github.base_ref }}
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+      SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+      SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
+      SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
+      SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
+      SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
+      SNOWFLAKE_SCHEMA: ${{ secrets.SNOWFLAKE_SCHEMA }}
+      SNOWFLAKE_PRIVATE_KEY_PATH: "/tmp/snowflake_rsa_key.p8"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dbt & Snowflake CLI
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install dbt-core dbt-snowflake snowflake-cli-labs
+
+      - name: Setup RSA Key File
+        run: |
+          chmod +x scripts/ci/setup_dbt_key.sh
+          bash scripts/ci/setup_dbt_key.sh "${SNOWFLAKE_PRIVATE_KEY_PATH}"
+
+      - name: Test dbt Snowflake Connection
+        run: |
+          cd dbt
+          dbt debug --target dev
+
+      - name: Download Main Branch dbt Manifest Artifact (for State Deferral)
+        id: download_manifest
+        uses: dawidd6/action-download-artifact@v6
+        continue-on-error: true
+        with:
+          name: dbt-production-manifest
+          path: dbt/state
+          branch: main
+
+      - name: dbt Seed & Run Changed Models (Slim CI)
+        id: dbt_run_pr
+        run: |
+          cd dbt
+          dbt seed --target dev
+          if [ -f "./state/manifest.json" ]; then
+            echo "State manifest found. Running Slim CI on modified models..."
+            dbt run --target dev --select state:modified+ --state ./state
+            dbt test --target dev --select state:modified+ --state ./state
+          else
+            echo "No state manifest found. Running full dbt build for PR..."
+            dbt run --target dev
+            dbt test --target dev
+          fi
+
+      - name: Log dbt Version Entry to DBT_VERSIONS Table
+        if: always() && steps.dbt_run_pr.outcome == 'success'
+        run: |
+          chmod +x scripts/ci/setup_snowflake_config.sh
+          bash scripts/ci/setup_snowflake_config.sh
+          snow sql --filename scripts/ci/log_dbt_run_version.sql
+
+  # Stage 3: Deploy & Production Build
+  dbt-deploy:
+    name: Deploy & Run dbt (Prod)
+    runs-on: ubuntu-latest
+    needs: dbt-build-validate
+    if: github.event_name == 'push'
+    environment: ${{ github.ref_name == 'main' && 'prod' || github.ref_name }}
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+      SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+      SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
+      SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
+      SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
+      SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
+      SNOWFLAKE_SCHEMA: ${{ secrets.SNOWFLAKE_SCHEMA }}
+      SNOWFLAKE_PRIVATE_KEY_PATH: "/tmp/snowflake_rsa_key.p8"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dbt & Snowflake CLI
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install dbt-core dbt-snowflake snowflake-cli-labs
+
+      - name: Setup RSA Key File
+        run: |
+          chmod +x scripts/ci/setup_dbt_key.sh
+          bash scripts/ci/setup_dbt_key.sh "${SNOWFLAKE_PRIVATE_KEY_PATH}"
+
+      - name: Test dbt Snowflake Connection
+        run: |
+          cd dbt
+          dbt debug --target prod
+
+      - name: Execute dbt Seed, Run & Test
+        id: dbt_run_prod
+        run: |
+          cd dbt
+          dbt seed --target prod
+          dbt run --target prod
+          dbt test --target prod
+
+      - name: Log dbt Version Entry to DBT_VERSIONS Table
+        if: always() && steps.dbt_run_prod.outcome == 'success'
+        run: |
+          chmod +x scripts/ci/setup_snowflake_config.sh
+          bash scripts/ci/setup_snowflake_config.sh
+          snow sql --filename scripts/ci/log_dbt_run_version.sql
+
+      - name: Upload Production Manifest Artifact (for future Slim CI)
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbt-production-manifest
+          path: dbt/target/manifest.json
+          retention-days: 90

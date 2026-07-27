@@ -1,0 +1,8 @@
+target/
+dbt_packages/
+logs/
+.env
+*.p8
+*.pub
+__pycache__/
+.pytest_cache/

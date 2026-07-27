@@ -1,0 +1,50 @@
+name: Auto Request Reviewers
+
+env:
+  REQUIRED_REVIEWERS: "smdtech042,Mateen2002"
+
+on:
+  pull_request:
+    types:
+      - opened
+      - ready_for_review
+    branches:
+      - main
+      - dev
+
+permissions:
+  pull-requests: write
+
+jobs:
+  request-reviewers:
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.draft == false
+
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const reviewers = (process.env.REQUIRED_REVIEWERS || "")
+              .split(",")
+              .map((reviewer) => reviewer.trim())
+              .filter(Boolean);
+
+            const author = context.payload.pull_request.user.login;
+            const reviewersToRequest = reviewers.filter(
+              (reviewer) => reviewer.toLowerCase() !== author.toLowerCase()
+            );
+
+            if (reviewersToRequest.length === 0) {
+              core.info("No reviewers to request after excluding the PR author.");
+              return;
+            }
+
+            await github.rest.pulls.requestReviewers({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.payload.pull_request.number,
+              reviewers: reviewersToRequest
+            });
+
+            core.notice(`Requested review from: ${reviewersToRequest.join(", ")}`);

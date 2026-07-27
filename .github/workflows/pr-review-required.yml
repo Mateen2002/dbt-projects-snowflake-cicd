@@ -1,0 +1,154 @@
+name: PR Code Review Required
+
+# Enforces review through a status check + PR comment + labels.
+# Only designated reviewers can approve; approvals must be on the latest commit.
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - edited
+    branches:
+      - main
+      - dev
+  pull_request_review:
+    types:
+      - submitted
+      - dismissed
+
+env:
+  MIN_REQUIRED_APPROVALS: "1"
+  REQUIRED_REVIEWERS: "smdtech042,Mateen2002"
+
+permissions:
+  pull-requests: read
+  issues: write
+
+jobs:
+  code-review-required:
+    name: Code Review Required
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.draft == false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify required approvals
+        id: review_check
+        uses: actions/github-script@v8
+        env:
+          MIN_REQUIRED_APPROVALS: ${{ env.MIN_REQUIRED_APPROVALS }}
+          REQUIRED_REVIEWERS: ${{ env.REQUIRED_REVIEWERS }}
+        with:
+          script-path: .github/scripts/verify-pr-approval.js
+
+      - name: Update PR labels and comment
+        if: always()
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const pullNumber = context.payload.pull_request.number;
+            const approved = '${{ steps.review_check.outputs.approved }}' === 'true';
+            const approvers = '${{ steps.review_check.outputs.approvers }}';
+            const approvalCount = '${{ steps.review_check.outputs.approval_count }}';
+            const minApprovals = '${{ steps.review_check.outputs.min_approvals }}';
+            const requiredReviewers = '${{ steps.review_check.outputs.required_reviewers }}';
+
+            const ensureLabel = async (name, color, description) => {
+              try {
+                await github.rest.issues.getLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  name,
+                });
+              } catch (error) {
+                if (error.status === 404) {
+                  await github.rest.issues.createLabel({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    name,
+                    color,
+                    description,
+                  });
+                } else {
+                  throw error;
+                }
+              }
+            };
+
+            await ensureLabel('needs-review', 'd73a4a', 'Waiting for required code review');
+            await ensureLabel('approved', '0e8a16', 'Required code review completed');
+
+            const addLabel = async (name) => {
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pullNumber,
+                labels: [name],
+              });
+            };
+
+            const removeLabel = async (name) => {
+              try {
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pullNumber,
+                  name,
+                });
+              } catch (error) {
+                if (error.status !== 404) {
+                  throw error;
+                }
+              }
+            };
+
+            if (approved) {
+              await removeLabel('needs-review');
+              await addLabel('approved');
+            } else {
+              await removeLabel('approved');
+              await addLabel('needs-review');
+            }
+
+            const marker = '<!-- code-review-required -->';
+            const statusLine = approved
+              ? `✅ **Approved** — ${approvalCount}/${minApprovals} required review(s) received from designated reviewers (${approvers}).`
+              : `⏳ **Review required** — ${approvalCount}/${minApprovals} approving review(s) needed from **${requiredReviewers}**. A designated reviewer must click **Approve** on the latest commit.`;
+
+            const body = [
+              marker,
+              '### Code review status',
+              '',
+              statusLine,
+              '',
+              '_Only designated reviewers can approve. Comments do not count. Approvals on older commits are ignored after new pushes._',
+            ].join('\n');
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pullNumber,
+            });
+
+            const existing = comments.find((comment) => comment.body?.includes(marker));
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pullNumber,
+                body,
+              });
+            }
