@@ -8,7 +8,6 @@ on:
 
 env:
   PYTHON_VERSION: "3.11"
-  DBT_VERSION: "1.8.0"
   MIN_REQUIRED_APPROVALS: "1"
   REQUIRED_REVIEWERS: "smdtech042,Mateen2002"
 
@@ -93,8 +92,8 @@ jobs:
 
       - name: Setup RSA Key File
         run: |
-          chmod +x scripts/ci/setup_dbt_key.sh
-          bash scripts/ci/setup_dbt_key.sh "${SNOWFLAKE_PRIVATE_KEY_PATH}"
+          chmod +x scripts/setup_dbt_key.sh
+          bash scripts/setup_dbt_key.sh "${SNOWFLAKE_PRIVATE_KEY_PATH}"
 
       - name: Test dbt Snowflake Connection
         run: |
@@ -125,12 +124,10 @@ jobs:
             dbt test --target dev
           fi
 
-      - name: Log dbt Version Entry to DBT_VERSIONS Table
+      - name: Log dbt Run Version to DBT_VERSIONS Table
         if: always() && steps.dbt_run_pr.outcome == 'success'
         run: |
-          chmod +x scripts/ci/setup_snowflake_config.sh
-          bash scripts/ci/setup_snowflake_config.sh
-          snow sql --filename scripts/ci/log_dbt_run_version.sql
+          python scripts/log_dbt_version.py SUCCESS
 
   # Stage 3: Deploy & Production Build
   dbt-deploy:
@@ -165,8 +162,8 @@ jobs:
 
       - name: Setup RSA Key File
         run: |
-          chmod +x scripts/ci/setup_dbt_key.sh
-          bash scripts/ci/setup_dbt_key.sh "${SNOWFLAKE_PRIVATE_KEY_PATH}"
+          chmod +x scripts/setup_dbt_key.sh
+          bash scripts/setup_dbt_key.sh "${SNOWFLAKE_PRIVATE_KEY_PATH}"
 
       - name: Test dbt Snowflake Connection
         run: |
@@ -181,12 +178,10 @@ jobs:
           dbt run --target prod
           dbt test --target prod
 
-      - name: Log dbt Version Entry to DBT_VERSIONS Table
+      - name: Log dbt Run Version to DBT_VERSIONS Table
         if: always() && steps.dbt_run_prod.outcome == 'success'
         run: |
-          chmod +x scripts/ci/setup_snowflake_config.sh
-          bash scripts/ci/setup_snowflake_config.sh
-          snow sql --filename scripts/ci/log_dbt_run_version.sql
+          python scripts/log_dbt_version.py SUCCESS
 
       - name: Upload Production Manifest Artifact (for future Slim CI)
         uses: actions/upload-artifact@v4

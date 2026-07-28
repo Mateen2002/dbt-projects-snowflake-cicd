@@ -17,35 +17,26 @@ dbt-snowflake/
 ├── dbt/                                          # Dedicated dbt project directory
 │   ├── analyses/
 │   │   └── example_analysis.sql                  # Compiled dbt SQL analysis queries
-│   ├── macros/
-│   │   └── log_dbt_run_version.sql               # Post-hook macro logging runs to DBT_VERSIONS table
+│   ├── macros/                                   # Custom dbt macros
 │   ├── models/
 │   │   ├── staging/
-│   │   │   └── stg_customers.sql                 # Staging layer view model
+│   │   │   ├── stg_demo_table_0.sql              # Staging view model
+│   │   │   └── stg_demo_table_1.sql              # Staging view model
 │   │   ├── marts/
-│   │   │   └── dim_customers.sql                 # Marts layer dimensional table model
-│   │   └── schema.yml                            # Model documentation & quality tests
+│   │   │   └── fct_demo_summary.sql              # Marts table model
+│   │   ├── schema.yml                            # Model documentation & quality tests
+│   │   └── sources.yml                           # Snowflake source definitions
 │   ├── seeds/
-│   │   └── sample_customers.csv                  # Seed CSV file
+│   │   └── sample_demo_data.csv                  # Seed CSV file
 │   ├── snapshots/
 │   │   └── orders_snapshot.sql                   # Type-2 SCD Snapshot definition
 │   ├── tests/
-│   │   └── assert_positive_customer_ids.sql      # Singular dbt test
+│   │   └── assert_positive_ids.sql               # Singular dbt test
 │   ├── dbt_project.yml                           # Core dbt project configuration
 │   ├── packages.yml                              # dbt package dependencies
 │   └── profiles.yml                              # Snowflake Key-Pair (RSA) dbt connection profiles
 ├── scripts/
-│   ├── snowflake_setup/
-│   │   └── setup_snowflake_service_account.sql   # Service account & RSA DDL for Snowflake
-│   ├── migrations/
-│   │   ├── init_account_migration_registry.sql   # DDL for DBT_VERSIONS registry table
-│   │   ├── track_migration_status.sql            # Registry insert DML template
-│   │   └── V001__create_base_schema.sql          # Sample versioned SQL migration
-│   └── ci/
-│       ├── setup_dbt_key.sh                      # RSA Key file setup script for dbt
-│       ├── setup_snowflake_config.sh             # Snowflake CLI config generator
-│       ├── run_migrations.sh                     # Runner script for versioned migration files
-│       └── migration_registry.py                 # Python registry helper & version resolver
+│   └── setup_dbt_key.sh                          # RSA Key file setup script for dbt
 ├── .gitignore                                    # Git ignore patterns for dbt & secrets
 └── README.md                                     # Repository documentation
 ```
@@ -72,10 +63,10 @@ Configure the following secrets under **Repository Settings ➔ Secrets and vari
 ## 🚀 CI/CD Pipeline Workflow Stages
 
 1. **`dbt-build-validate`**:
-   - Parses and dry-compiles the project (`cd dbt && dbt parse && dbt compile`).
+   - Parses and dry-compiles the dbt project (`cd dbt && dbt parse && dbt compile`).
 
 2. **`dbt-slim-ci`** (Triggers on Pull Requests):
-   - Configures RSA key authentication via `scripts/ci/setup_dbt_key.sh`.
+   - Configures RSA key authentication via `scripts/setup_dbt_key.sh`.
    - Downloads main branch `manifest.json` state artifact.
    - Executes Slim CI to build & test only modified models and downstream dependencies:
      ```bash
@@ -92,7 +83,6 @@ Configure the following secrets under **Repository Settings ➔ Secrets and vari
      dbt run --target prod
      dbt test --target prod
      ```
-   - Automatically logs model version history to `Version_REGISTRY.SNOWFLAKE_HISTORY.DBT_VERSIONS`.
    - Uploads `dbt/target/manifest.json` as a build artifact for future PR state deferral.
 
 ---
@@ -112,7 +102,7 @@ dbt deps
 # 3. Test Snowflake connection
 dbt debug
 
-# 4. Run seeds & models
+# 4. Run seeds, models & tests
 dbt seed
 dbt run
 dbt test
