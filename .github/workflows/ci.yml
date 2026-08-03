@@ -52,6 +52,17 @@ jobs:
         run: |
           echo "Validating dbt project models and syntax..."
           cd dbt
+          # Provide fallback env vars when secrets are not available (e.g. fork PRs)
+          if [ -z "${{ secrets.SNOWFLAKE_ACCOUNT }}" ]; then
+            export SNOWFLAKE_ACCOUNT="DUMMY_ACCOUNT"
+          else
+            export SNOWFLAKE_ACCOUNT="${{ secrets.SNOWFLAKE_ACCOUNT }}"
+          fi
+          if [ -z "${{ secrets.SNOWFLAKE_USER }}" ]; then
+            export SNOWFLAKE_USER="DUMMY_USER"
+          else
+            export SNOWFLAKE_USER="${{ secrets.SNOWFLAKE_USER }}"
+          fi
           dbt parse
           dbt compile --target dev || true
 
