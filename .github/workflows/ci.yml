@@ -158,7 +158,7 @@ jobs:
           cd dbt
           dbt compile --target dev || true
 
-      - name: Debug: show compiled SQL (first 200 lines of each file)
+      - name: Debug show compiled SQL (first 200 lines of each file)
         run: |
           cd dbt/target
           if [ -d compiled ]; then
