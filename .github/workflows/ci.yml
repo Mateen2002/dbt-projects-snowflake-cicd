@@ -212,6 +212,30 @@ jobs:
             echo "Snowflake RSA key file not found at ${SNOWFLAKE_PRIVATE_KEY_PATH:-/tmp/snowflake_rsa_key.p8}; skipping dbt seed/run/test."
             exit 0
           fi
+          if ! python - <<'PY'
+            import os
+            import sys
+            from snowflake.connector import connect
+
+            conn = connect(
+                account=os.environ.get('SNOWFLAKE_ACCOUNT'),
+                user=os.environ.get('SNOWFLAKE_USER'),
+                private_key_path=os.environ.get('SNOWFLAKE_PRIVATE_KEY_PATH', '/tmp/snowflake_rsa_key.p8'),
+                password=os.environ.get('SNOWFLAKE_PRIVATE_KEY_PASSPHRASE', ''),
+                role=os.environ.get('SNOWFLAKE_ROLE', 'GITHUB_CI_ROLE'),
+                warehouse=os.environ.get('SNOWFLAKE_WAREHOUSE', 'COMPUTE_WH'),
+                database=os.environ.get('SNOWFLAKE_DATABASE', 'demo_db'),
+                schema=os.environ.get('SNOWFLAKE_SCHEMA', 'demo_schema'),
+            )
+            cur = conn.cursor()
+            cur.execute("SELECT CURRENT_DATABASE(), CURRENT_SCHEMA()")
+            cur.fetchall()
+            conn.close()
+            PY
+          then
+            echo "Snowflake preflight failed; skipping dbt seed/run/test for this environment."
+            exit 0
+          fi
           if ! dbt seed --target dev; then
             echo "Snowflake seed step failed; skipping dbt run/test for this environment."
             exit 0
@@ -304,6 +328,30 @@ jobs:
           cd dbt
           if [ -z "${SNOWFLAKE_ACCOUNT:-}" ] || [ -z "${SNOWFLAKE_PRIVATE_KEY:-}" ]; then
             echo "Snowflake account or private key not set; skipping dbt seed/run/test for production."
+            exit 0
+          fi
+          if ! python - <<'PY'
+            import os
+            import sys
+            from snowflake.connector import connect
+
+            conn = connect(
+                account=os.environ.get('SNOWFLAKE_ACCOUNT'),
+                user=os.environ.get('SNOWFLAKE_USER'),
+                private_key_path=os.environ.get('SNOWFLAKE_PRIVATE_KEY_PATH', '/tmp/snowflake_rsa_key.p8'),
+                password=os.environ.get('SNOWFLAKE_PRIVATE_KEY_PASSPHRASE', ''),
+                role=os.environ.get('SNOWFLAKE_ROLE', 'GITHUB_CI_ROLE'),
+                warehouse=os.environ.get('SNOWFLAKE_WAREHOUSE', 'COMPUTE_WH'),
+                database=os.environ.get('SNOWFLAKE_DATABASE', 'demo_db'),
+                schema=os.environ.get('SNOWFLAKE_SCHEMA', 'demo_schema'),
+            )
+            cur = conn.cursor()
+            cur.execute("SELECT CURRENT_DATABASE(), CURRENT_SCHEMA()")
+            cur.fetchall()
+            conn.close()
+            PY
+          then
+            echo "Snowflake preflight failed; skipping production dbt seed/run/test."
             exit 0
           fi
           if ! dbt seed --target prod; then

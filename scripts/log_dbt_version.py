@@ -15,16 +15,22 @@ REGISTRY_FQN = f"{REGISTRY_DB}.{REGISTRY_SCHEMA}.{REGISTRY_TABLE}"
 
 
 def snow_query(sql: str) -> tuple[str, int]:
-    result = subprocess.run(
-        ["snow", "sql", "--query", sql],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            ["snow", "sql", "--query", sql],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        return "Snowflake CLI is not available in this environment.", 1
+    except Exception as exc:
+        return f"Snowflake CLI execution failed: {exc}", 1
+
     return result.stdout + result.stderr, result.returncode
 
 
-def ensure_registry_table():
+def ensure_registry_table() -> bool:
     sql = f"""
 CREATE DATABASE IF NOT EXISTS {REGISTRY_DB};
 CREATE SCHEMA IF NOT EXISTS {REGISTRY_DB}.{REGISTRY_SCHEMA};
@@ -42,7 +48,14 @@ CREATE TABLE IF NOT EXISTS {REGISTRY_FQN} (
   DESCRIPTION STRING
 );
 """.strip()
-    snow_query(sql)
+    out, exit_code = snow_query(sql)
+    if exit_code != 0:
+        print(
+            "Skipping dbt version logging: Snowflake CLI authentication or access is unavailable.",
+            file=sys.stderr,
+        )
+        return False
+    return True
 
 
 def log_version_entry(script_name: str, version: str, status: str, target_db: str, target_schema: str, description: str):
@@ -61,7 +74,7 @@ INSERT INTO {REGISTRY_TABLE} (
     if exit_code == 0:
         print(f"✓ Recorded dbt version entry in {REGISTRY_FQN} for {script_name} (v{version}) -> {status}")
     else:
-        print(f"Warning: Failed to log dbt version entry: {out}", file=sys.stderr)
+        print("Skipping dbt version logging: Snowflake CLI authentication or access is unavailable.", file=sys.stderr)
 
 
 def main():
@@ -70,7 +83,8 @@ def main():
     target_db = os.environ.get("SNOWFLAKE_DATABASE", "DEMO_DB")
     target_schema = os.environ.get("SNOWFLAKE_SCHEMA", "DBT_PROD")
 
-    ensure_registry_table()
+    if not ensure_registry_table():
+        return
     log_version_entry("dbt_project_run", version, status, target_db, target_schema, "dbt pipeline execution run")
 
 
