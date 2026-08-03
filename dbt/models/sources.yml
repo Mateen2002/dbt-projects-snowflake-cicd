@@ -2,8 +2,8 @@ version: 2
 
 sources:
   - name: demo_db
-    database: demo_db
-    schema: demo_schema
+    database: DEMO_DB
+    schema: DEMO_SCHEMA
     tables:
       - name: demo_table_0
         description: "Base demo table 0"
@@ -13,26 +13,23 @@ sources:
               - not_null
           - name: name
           - name: created_at
-
       - name: demo_table_1
         description: "Base demo table 1"
-
       - name: demo_table_2
         description: "Base demo table 2"
-
   - name: demo_db_1
-    database: demo_db_1
-    schema: demo_schema
+    database: DEMO_DB_1
+    schema: DEMO_SCHEMA
     tables:
       - name: demo_table
         description: "Demo database 1 table"
       - name: demo_table1
+        description: "Demo database 1 table 1"
       - name: demo_table2
       - name: demo_table3
-
   - name: demo_db_2
-    database: demo_db_2
-    schema: demo_schema
+    database: DEMO_DB_2
+    schema: DEMO_SCHEMA
     tables:
       - name: demo_table
       - name: demo_table1
