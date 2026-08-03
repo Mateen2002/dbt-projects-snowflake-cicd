@@ -83,6 +83,14 @@ jobs:
           else
             export SNOWFLAKE_USER="${{ secrets.SNOWFLAKE_USER }}"
           fi
+          # Ensure RSA key path exists to avoid 'No such file' errors during parsing
+          KEY_PATH="${SNOWFLAKE_PRIVATE_KEY_PATH:-/tmp/snowflake_rsa_key.p8}"
+          if [ -z "${SNOWFLAKE_PRIVATE_KEY:-}" ] && [ ! -f "$KEY_PATH" ]; then
+            mkdir -p "$(dirname "$KEY_PATH")"
+            touch "$KEY_PATH"
+            chmod 600 "$KEY_PATH"
+            echo "Created placeholder key file at $KEY_PATH"
+          fi
           dbt parse
           dbt compile --target dev || true
 
