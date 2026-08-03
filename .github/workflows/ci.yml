@@ -154,6 +154,11 @@ jobs:
         id: dbt_run_pr
         run: |
           cd dbt
+          # Skip runtime if Snowflake secrets or key file are missing
+          if [ -z "${SNOWFLAKE_ACCOUNT:-}" ] || [ ! -f "${SNOWFLAKE_PRIVATE_KEY_PATH:-/tmp/snowflake_rsa_key.p8}" ]; then
+            echo "Snowflake account or RSA key missing; skipping dbt seed/run/test."
+            exit 0
+          fi
           dbt seed --target dev
           if [ -f "./state/manifest.json" ]; then
             echo "State manifest found. Running Slim CI on modified models..."
