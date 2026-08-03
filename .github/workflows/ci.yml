@@ -60,10 +60,11 @@ jobs:
     name: dbt Slim CI (PR Test)
     runs-on: ubuntu-latest
     needs: [dbt-build-validate]
+    # Previously used to gate PRs on the approval job.
+    # (github.event_name == 'push' || needs.code-review-required.result == 'success') &&
     if: |
       always() &&
       needs.dbt-build-validate.result == 'success' &&
-#       (github.event_name == 'push' || needs.code-review-required.result == 'success') &&
       (github.event_name == 'push' || github.event_name == 'pull_request')
     environment: ${{ github.base_ref == 'main' && 'prod' || github.base_ref }}
     env:
