@@ -8,8 +8,28 @@ on:
 
 env:
   PYTHON_VERSION: "3.11"
+#   MIN_REQUIRED_APPROVALS: "1"
+#   REQUIRED_REVIEWERS: "smdtech042,Mateen2002"
 
 jobs:
+#   code-review-required:
+#     name: Code Review Required
+#     runs-on: ubuntu-latest
+#     if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+#     permissions:
+#       pull-requests: read
+#     steps:
+#       - name: Checkout
+#         uses: actions/checkout@v4
+#
+#       - name: Verify required approvals
+#         uses: actions/github-script@v8
+#         env:
+#           MIN_REQUIRED_APPROVALS: ${{ env.MIN_REQUIRED_APPROVALS }}
+#           REQUIRED_REVIEWERS: ${{ env.REQUIRED_REVIEWERS }}
+#         with:
+#           script-path: .github/scripts/verify-pr-approval.js
+
   # Stage 1: dbt Build & Syntax Validation
   dbt-build-validate:
     name: dbt Build & Validate
@@ -43,6 +63,7 @@ jobs:
     if: |
       always() &&
       needs.dbt-build-validate.result == 'success' &&
+#       (github.event_name == 'push' || needs.code-review-required.result == 'success') &&
       (github.event_name == 'push' || github.event_name == 'pull_request')
     environment: ${{ github.base_ref == 'main' && 'prod' || github.base_ref }}
     env:
