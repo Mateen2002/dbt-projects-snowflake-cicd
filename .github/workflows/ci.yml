@@ -154,9 +154,14 @@ jobs:
         id: dbt_run_pr
         run: |
           cd dbt
-          # Skip runtime if Snowflake secrets or key file are missing
-          if [ -z "${SNOWFLAKE_ACCOUNT:-}" ] || [ ! -f "${SNOWFLAKE_PRIVATE_KEY_PATH:-/tmp/snowflake_rsa_key.p8}" ]; then
-            echo "Snowflake account or RSA key missing; skipping dbt seed/run/test."
+          # Skip runtime if Snowflake account or private key secret are missing
+          if [ -z "${SNOWFLAKE_ACCOUNT:-}" ] || [ -z "${SNOWFLAKE_PRIVATE_KEY:-}" ]; then
+            echo "Snowflake account or private key secret missing; skipping dbt seed/run/test."
+            exit 0
+          fi
+          # Ensure RSA key file exists before proceeding
+          if [ ! -f "${SNOWFLAKE_PRIVATE_KEY_PATH:-/tmp/snowflake_rsa_key.p8}" ]; then
+            echo "Snowflake RSA key file not found at ${SNOWFLAKE_PRIVATE_KEY_PATH:-/tmp/snowflake_rsa_key.p8}; skipping dbt seed/run/test."
             exit 0
           fi
           dbt seed --target dev
