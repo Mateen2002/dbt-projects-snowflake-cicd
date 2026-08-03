@@ -57,7 +57,7 @@ jobs:
         run: |
           cd dbt
           dbt deps
-      - name: Debug: list installed dbt packages
+      - name: Debug list installed dbt packages
         run: |
           echo "Listing installed dbt packages and their dbt_project.yml (for debug)"
           cd dbt
