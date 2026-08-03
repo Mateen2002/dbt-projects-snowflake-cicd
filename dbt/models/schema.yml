@@ -15,6 +15,12 @@ models:
       - name: record_id
         description: "Identifier for record"
 
+  - name: stg_demo_table_2
+    description: "Staging model for demo_db.demo_schema.demo_table_2"
+    columns:
+      - name: record_id
+        description: "Identifier for record"
+
   - name: fct_demo_summary
     description: "Fact model consolidating demo tables"
     columns:
@@ -24,3 +30,13 @@ models:
         description: "Source table name"
         tests:
           - not_null
+
+  - name: dim_demo_records
+    description: "Deduplicated dimension-style mart for demo records"
+    columns:
+      - name: record_id
+        description: "Unique business identifier"
+        tests:
+          - not_null
+      - name: record_name
+        description: "Display name for the record"

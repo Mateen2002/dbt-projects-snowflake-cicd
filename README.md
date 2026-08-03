@@ -60,6 +60,26 @@ Configure the following secrets under **Repository Settings ➔ Secrets and vari
 
 ---
 
+## 🧱 Bootstrap Snowflake Role and Service User
+
+Use the helper scripts in the scripts folder to create the Snowflake role, warehouse, database/schema, and service account used by this project.
+
+```bash
+# Option 1: run the shell helper (requires SnowSQL and your admin credentials)
+SNOWFLAKE_ACCOUNT="your-account" \
+SNOWFLAKE_USER="your-admin-user" \
+SNOWFLAKE_PASSWORD="your-admin-password" \
+SERVICE_PUBLIC_KEY="MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA..." \
+bash scripts/create_snowflake_role_and_user.sh
+
+# Option 2: review and run the SQL template manually in Snowflake
+snowsql -a your-account -u your-admin-user -r ACCOUNTADMIN -f scripts/create_snowflake_role_and_user.sql
+```
+
+The defaults create a service user named `SVC_GITHUB_CI` and a role named `GITHUB_CI_ROLE` for the dbt CI workflow.
+
+---
+
 ## 🚀 CI/CD Pipeline Workflow Stages
 
 1. **`dbt-build-validate`**:
