@@ -188,12 +188,15 @@ jobs:
 
       - name: Download Main Branch dbt Manifest Artifact (for State Deferral)
         id: download_manifest
-        uses: dawidd6/action-download-artifact@v6
         continue-on-error: true
+        uses: dawidd6/action-download-artifact@v6
         with:
           name: dbt-production-manifest
           path: dbt/state
           branch: main
+          workflow: ci.yml
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
       - name: dbt Seed & Run Changed Models (Slim CI)
         id: dbt_run_pr
@@ -237,6 +240,7 @@ jobs:
 
       - name: Log dbt Run Version to DBT_VERSIONS Table
         if: always() && steps.dbt_run_pr.outcome == 'success'
+        continue-on-error: true
         run: |
           python scripts/log_dbt_version.py SUCCESS
 
@@ -317,6 +321,7 @@ jobs:
 
       - name: Log dbt Run Version to DBT_VERSIONS Table
         if: always() && steps.dbt_run_prod.outcome == 'success'
+        continue-on-error: true
         run: |
           python scripts/log_dbt_version.py SUCCESS
 
