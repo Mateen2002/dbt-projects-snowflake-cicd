@@ -57,6 +57,22 @@ jobs:
         run: |
           cd dbt
           dbt deps
+      - name: Debug: list installed dbt packages
+        run: |
+          echo "Listing installed dbt packages and their dbt_project.yml (for debug)"
+          cd dbt
+          if [ -d dbt_packages ]; then
+            for p in dbt_packages/*; do
+              if [ -f "$p/dbt_project.yml" ]; then
+                echo "== $p =="
+                sed -n '1,120p' "$p/dbt_project.yml"
+              else
+                echo "== $p (no dbt_project.yml) =="
+              fi
+            done
+          else
+            echo "No dbt_packages directory found"
+          fi
       - name: dbt Parse & Compile (Dry Run)
         run: |
           echo "Validating dbt project models and syntax..."
