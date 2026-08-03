@@ -94,13 +94,21 @@ jobs:
 
       - name: Setup RSA Key File
         run: |
-          chmod +x scripts/setup_dbt_key.sh
-          bash scripts/setup_dbt_key.sh "${SNOWFLAKE_PRIVATE_KEY_PATH}"
+          if [ -z "${SNOWFLAKE_PRIVATE_KEY:-}" ]; then
+            echo "SNOWFLAKE_PRIVATE_KEY not set; skipping RSA key setup."
+          else
+            chmod +x scripts/setup_dbt_key.sh
+            bash scripts/setup_dbt_key.sh "${SNOWFLAKE_PRIVATE_KEY_PATH}"
+          fi
 
       - name: Test dbt Snowflake Connection
         run: |
-          cd dbt
-          dbt debug --target dev
+          if [ -z "${SNOWFLAKE_ACCOUNT:-}" ]; then
+            echo "SNOWFLAKE_ACCOUNT not set; skipping dbt debug (likely fork PR)."
+          else
+            cd dbt
+            dbt debug --target dev
+          fi
 
       - name: Download Main Branch dbt Manifest Artifact (for State Deferral)
         id: download_manifest
@@ -164,13 +172,21 @@ jobs:
 
       - name: Setup RSA Key File
         run: |
-          chmod +x scripts/setup_dbt_key.sh
-          bash scripts/setup_dbt_key.sh "${SNOWFLAKE_PRIVATE_KEY_PATH}"
+          if [ -z "${SNOWFLAKE_PRIVATE_KEY:-}" ]; then
+            echo "SNOWFLAKE_PRIVATE_KEY not set; skipping RSA key setup."
+          else
+            chmod +x scripts/setup_dbt_key.sh
+            bash scripts/setup_dbt_key.sh "${SNOWFLAKE_PRIVATE_KEY_PATH}"
+          fi
 
       - name: Test dbt Snowflake Connection
         run: |
-          cd dbt
-          dbt debug --target prod
+          if [ -z "${SNOWFLAKE_ACCOUNT:-}" ]; then
+            echo "SNOWFLAKE_ACCOUNT not set; skipping dbt debug (secrets missing)."
+          else
+            cd dbt
+            dbt debug --target prod
+          fi
 
       - name: Execute dbt Seed, Run & Test
         id: dbt_run_prod
