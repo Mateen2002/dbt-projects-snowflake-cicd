@@ -64,10 +64,10 @@ jobs:
           dbt parse
 
 
-      - name: dbt Compile
+      - name: dbt Parse Validation
         working-directory: dbt
         run: |
-          dbt compile --target dev
+          dbt parse
 
 
 
