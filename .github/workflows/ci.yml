@@ -153,20 +153,19 @@ jobs:
             cd dbt
             dbt debug --target dev
           fi
+      - name: Compile dbt project (debug)
+        run: |
+          cd dbt
+          dbt compile --target dev || true
 
-        - name: Compile dbt project (debug)
-          run: |
-            cd dbt
-            dbt compile --target dev || true
-
-        - name: Debug: show compiled SQL (first 200 lines of each file)
-          run: |
-            cd dbt/target
-            if [ -d compiled ]; then
-              find compiled -type f -name "*.sql" -print -exec sed -n '1,200p' {} \;
-            else
-              echo "No compiled SQL files found"
-            fi
+      - name: Debug: show compiled SQL (first 200 lines of each file)
+        run: |
+          cd dbt/target
+          if [ -d compiled ]; then
+            find compiled -type f -name "*.sql" -print -exec sed -n '1,200p' {} \;
+          else
+            echo "No compiled SQL files found"
+          fi
 
       - name: Download Main Branch dbt Manifest Artifact (for State Deferral)
         id: download_manifest
