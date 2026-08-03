@@ -74,15 +74,31 @@ jobs:
           cd dbt
           # Provide fallback env vars when secrets are not available (e.g. fork PRs)
           if [ -z "${{ secrets.SNOWFLAKE_ACCOUNT }}" ]; then
-            export SNOWFLAKE_ACCOUNT="DUMMY_ACCOUNT"
+            export SNOWFLAKE_ACCOUNT="NNGLRRY-AR68754"
           else
             export SNOWFLAKE_ACCOUNT="${{ secrets.SNOWFLAKE_ACCOUNT }}"
           fi
           if [ -z "${{ secrets.SNOWFLAKE_USER }}" ]; then
-            export SNOWFLAKE_USER="DUMMY_USER"
+            export SNOWFLAKE_USER="SVC_GITHUB_CI"
           else
             export SNOWFLAKE_USER="${{ secrets.SNOWFLAKE_USER }}"
           fi
+          if [ -z "${{ secrets.SNOWFLAKE_ROLE }}" ]; then
+            export SNOWFLAKE_ROLE="GITHUB_CI_ROLE"
+          else
+            export SNOWFLAKE_ROLE="${{ secrets.SNOWFLAKE_ROLE }}"
+          fi
+          if [ -z "${{ secrets.SNOWFLAKE_DATABASE }}" ]; then
+            export SNOWFLAKE_DATABASE="demo_db"
+          else
+            export SNOWFLAKE_DATABASE="${{ secrets.SNOWFLAKE_DATABASE }}"
+          fi
+          if [ -z "${{ secrets.SNOWFLAKE_SCHEMA }}" ]; then
+            export SNOWFLAKE_SCHEMA="demo_schema"
+          else
+            export SNOWFLAKE_SCHEMA="${{ secrets.SNOWFLAKE_SCHEMA }}"
+          fi
+          export SNOWFLAKE_WAREHOUSE="${SNOWFLAKE_WAREHOUSE:-COMPUTE_WH}"
           # Ensure RSA key path exists to avoid 'No such file' errors during parsing
           KEY_PATH="${SNOWFLAKE_PRIVATE_KEY_PATH:-/tmp/snowflake_rsa_key.p8}"
           if [ -z "${SNOWFLAKE_PRIVATE_KEY:-}" ] && [ ! -f "$KEY_PATH" ]; then
@@ -108,14 +124,14 @@ jobs:
       (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     environment: ${{ github.base_ref == 'main' && 'prod' || github.base_ref }}
     env:
-      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
-      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT || 'NNGLRRY-AR68754' }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER || 'SVC_GITHUB_CI' }}
       SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
       SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
-      SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
-      SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
-      SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
-      SNOWFLAKE_SCHEMA: ${{ secrets.SNOWFLAKE_SCHEMA }}
+      SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE || 'GITHUB_CI_ROLE' }}
+      SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE || 'COMPUTE_WH' }}
+      SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE || 'demo_db' }}
+      SNOWFLAKE_SCHEMA: ${{ secrets.SNOWFLAKE_SCHEMA || 'demo_schema' }}
       SNOWFLAKE_PRIVATE_KEY_PATH: "/tmp/snowflake_rsa_key.p8"
     steps:
       - name: Checkout code
@@ -147,8 +163,8 @@ jobs:
 
       - name: Test dbt Snowflake Connection
         run: |
-          if [ -z "${SNOWFLAKE_ACCOUNT:-}" ]; then
-            echo "SNOWFLAKE_ACCOUNT not set; skipping dbt debug (likely fork PR)."
+          if [ -z "${SNOWFLAKE_ACCOUNT:-}" ] || [ -z "${SNOWFLAKE_PRIVATE_KEY:-}" ]; then
+            echo "Snowflake account or private key not set; skipping dbt debug (likely fork PR or missing secrets)."
           else
             cd dbt
             dbt debug --target dev
@@ -214,14 +230,14 @@ jobs:
     if: github.event_name == 'push'
     environment: ${{ github.ref_name == 'main' && 'prod' || github.ref_name }}
     env:
-      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
-      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT || 'NNGLRRY-AR68754' }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER || 'SVC_GITHUB_CI' }}
       SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
       SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
-      SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
-      SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
-      SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
-      SNOWFLAKE_SCHEMA: ${{ secrets.SNOWFLAKE_SCHEMA }}
+      SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE || 'GITHUB_CI_ROLE' }}
+      SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE || 'COMPUTE_WH' }}
+      SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE || 'demo_db' }}
+      SNOWFLAKE_SCHEMA: ${{ secrets.SNOWFLAKE_SCHEMA || 'demo_schema' }}
       SNOWFLAKE_PRIVATE_KEY_PATH: "/tmp/snowflake_rsa_key.p8"
     steps:
       - name: Checkout code
@@ -253,8 +269,8 @@ jobs:
 
       - name: Test dbt Snowflake Connection
         run: |
-          if [ -z "${SNOWFLAKE_ACCOUNT:-}" ]; then
-            echo "SNOWFLAKE_ACCOUNT not set; skipping dbt debug (secrets missing)."
+          if [ -z "${SNOWFLAKE_ACCOUNT:-}" ] || [ -z "${SNOWFLAKE_PRIVATE_KEY:-}" ]; then
+            echo "Snowflake account or private key not set; skipping dbt debug (secrets missing)."
           else
             cd dbt
             dbt debug --target prod
