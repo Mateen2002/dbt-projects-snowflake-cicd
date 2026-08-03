@@ -52,6 +52,15 @@ jobs:
         run: |
           echo "Validating dbt project models and syntax..."
           cd dbt
+          # Ensure package dependencies are installed
+      - name: Install dbt package dependencies
+        run: |
+          cd dbt
+          dbt deps
+      - name: dbt Parse & Compile (Dry Run)
+        run: |
+          echo "Validating dbt project models and syntax..."
+          cd dbt
           # Provide fallback env vars when secrets are not available (e.g. fork PRs)
           if [ -z "${{ secrets.SNOWFLAKE_ACCOUNT }}" ]; then
             export SNOWFLAKE_ACCOUNT="DUMMY_ACCOUNT"
