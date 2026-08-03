@@ -11,7 +11,7 @@ dbt_snowflake_profile:
       role: "{{ env_var('SNOWFLAKE_ROLE', 'GITHUB_CI_ROLE') }}"
       warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'COMPUTE_WH') }}"
       database: "{{ env_var('SNOWFLAKE_DATABASE', 'demo_db') }}"
-      schema: "{{ env_var('SNOWFLAKE_SCHEMA', 'demo_schema') }}"
+      schema: "{{ env_var('SNOWFLAKE_SCHEMA', 'DBT_DEV') }}"
       threads: 4
       client_session_keep_alive: False
 
@@ -25,6 +25,6 @@ dbt_snowflake_profile:
       role: "{{ env_var('SNOWFLAKE_ROLE', 'GITHUB_CI_ROLE') }}"
       warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'COMPUTE_WH') }}"
       database: "{{ env_var('SNOWFLAKE_DATABASE', 'demo_db') }}"
-      schema: "{{ env_var('SNOWFLAKE_SCHEMA', 'demo_schema') }}"
+      schema: "{{ env_var('SNOWFLAKE_SCHEMA', 'DBT_DEV') }}"
       threads: 8
       client_session_keep_alive: False

@@ -3,10 +3,10 @@
 Standalone Versioning Script for logging dbt executions in Snowflake.
 Table FQN: Version_REGISTRY.SNOWFLAKE_HISTORY.DBT_VERSIONS
 """
-import hashlib
 import os
-import subprocess
 import sys
+
+from snowflake.connector import connect
 
 REGISTRY_DB = os.environ.get("VERSION_REGISTRY_DB", "Version_REGISTRY")
 REGISTRY_SCHEMA = os.environ.get("VERSION_REGISTRY_SCHEMA", "SNOWFLAKE_HISTORY")
@@ -14,20 +14,34 @@ REGISTRY_TABLE = os.environ.get("VERSION_REGISTRY_TABLE", "DBT_VERSIONS")
 REGISTRY_FQN = f"{REGISTRY_DB}.{REGISTRY_SCHEMA}.{REGISTRY_TABLE}"
 
 
+def get_connection():
+    return connect(
+        account=os.environ.get("SNOWFLAKE_ACCOUNT"),
+        user=os.environ.get("SNOWFLAKE_USER"),
+        private_key_path=os.environ.get("SNOWFLAKE_PRIVATE_KEY_PATH", "/tmp/snowflake_rsa_key.p8"),
+        password=os.environ.get("SNOWFLAKE_PRIVATE_KEY_PASSPHRASE", ""),
+        role=os.environ.get("SNOWFLAKE_ROLE", "GITHUB_CI_ROLE"),
+        warehouse=os.environ.get("SNOWFLAKE_WAREHOUSE", "COMPUTE_WH"),
+    )
+
+
 def snow_query(sql: str) -> tuple[str, int]:
     try:
-        result = subprocess.run(
-            ["snow", "sql", "--query", sql],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except FileNotFoundError:
-        return "Snowflake CLI is not available in this environment.", 1
+        conn = get_connection()
     except Exception as exc:
-        return f"Snowflake CLI execution failed: {exc}", 1
+        return f"Snowflake connection failed: {exc}", 1
 
-    return result.stdout + result.stderr, result.returncode
+    try:
+        cur = conn.cursor()
+        for statement in sql.split(";"):
+            statement = statement.strip()
+            if statement:
+                cur.execute(statement)
+        return "", 0
+    except Exception as exc:
+        return f"Snowflake query failed: {exc}", 1
+    finally:
+        conn.close()
 
 
 def ensure_registry_table() -> bool:
@@ -46,12 +60,12 @@ CREATE TABLE IF NOT EXISTS {REGISTRY_FQN} (
   INSTALLED_ON TIMESTAMP_NTZ DEFAULT CURRENT_TIMESTAMP(),
   TITLE STRING,
   DESCRIPTION STRING
-);
-""".strip()
-    out, exit_code = snow_query(sql)
+)
+"""
+    _, exit_code = snow_query(sql)
     if exit_code != 0:
         print(
-            "Skipping dbt version logging: Snowflake CLI authentication or access is unavailable.",
+            "Skipping dbt version logging: Snowflake authentication or access is unavailable.",
             file=sys.stderr,
         )
         return False
@@ -68,16 +82,20 @@ INSERT INTO {REGISTRY_TABLE} (
 ) VALUES (
   '{script_name}', '{version}', '{target_db}', '{target_schema}', '{status}',
   'n/a', CURRENT_TIMESTAMP(), CURRENT_USER(), CURRENT_TIMESTAMP(), '{script_name}', '{description}'
-);
-""".strip()
-    out, exit_code = snow_query(sql)
+)
+"""
+    _, exit_code = snow_query(sql)
     if exit_code == 0:
         print(f"✓ Recorded dbt version entry in {REGISTRY_FQN} for {script_name} (v{version}) -> {status}")
     else:
-        print("Skipping dbt version logging: Snowflake CLI authentication or access is unavailable.", file=sys.stderr)
+        print("Skipping dbt version logging: Snowflake authentication or access is unavailable.", file=sys.stderr)
 
 
 def main():
+    if not os.environ.get("SNOWFLAKE_ACCOUNT") or not os.environ.get("SNOWFLAKE_PRIVATE_KEY"):
+        print("Skipping dbt version logging: Snowflake credentials are not configured.", file=sys.stderr)
+        return
+
     status = sys.argv[1] if len(sys.argv) > 1 else "SUCCESS"
     version = os.environ.get("DBT_VERSION_TAG", "1.0.0")
     target_db = os.environ.get("SNOWFLAKE_DATABASE", "DEMO_DB")
