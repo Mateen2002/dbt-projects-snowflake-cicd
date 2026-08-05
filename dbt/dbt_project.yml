@@ -1,24 +1,20 @@
-name: 'dbt_snowflake_project'
-version: '1.0.0'
-config-version: 2
+dbt_snowflake_profile:
+  target: dev
+  outputs:
+    dev:
+      type: snowflake
+      database: "${SNOWFLAKE_DATABASE}"
+      schema: "${SNOWFLAKE_SCHEMA}"
+      role: "${SNOWFLAKE_ROLE}"
+      warehouse: "${SNOWFLAKE_WAREHOUSE}"
+      threads: 4
+      client_session_keep_alive: false
 
-# This setting configures which profile dbt uses for database connections
-profile: 'dbt_snowflake_profile'
-
-model-paths: ["models"]
-analysis-paths: ["analyses"]
-test-paths: ["tests"]
-seed-paths: ["seeds"]
-macro-paths: ["macros"]
-snapshot-paths: ["snapshots"]
-
-clean-targets:
-  - "target"
-  - "dbt_packages"
-
-models:
-  dbt_snowflake_project:
-    staging:
-      +materialized: view
-    marts:
-      +materialized: table
+    prod:
+      type: snowflake
+      database: "${SNOWFLAKE_DATABASE}"
+      schema: "${SNOWFLAKE_SCHEMA}"
+      role: "${SNOWFLAKE_ROLE}"
+      warehouse: "${SNOWFLAKE_WAREHOUSE}"
+      threads: 8
+      client_session_keep_alive: false

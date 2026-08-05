@@ -62,6 +62,39 @@ jobs:
       - name: Test connection
         run: snow connection test -x
 
+      - name: Show dbt_project.yml profile name (diagnostic)
+        working-directory: dbt
+        run: |
+          echo "---- dbt_project.yml 'profile:' line ----"
+          grep -i "^profile:" dbt_project.yml || echo "No top-level 'profile:' key found in dbt_project.yml"
+
+      - name: Render profiles.yml (literal values, no Jinja)
+        working-directory: dbt
+        run: |
+          cat > profiles.yml <<EOF
+          dbt_snowflake_profile:
+            target: dev
+            outputs:
+              dev:
+                type: snowflake
+                database: "$SNOWFLAKE_DATABASE"
+                schema: "$SNOWFLAKE_SCHEMA"
+                role: "$SNOWFLAKE_ROLE"
+                warehouse: "$SNOWFLAKE_WAREHOUSE"
+                threads: 4
+                client_session_keep_alive: false
+              prod:
+                type: snowflake
+                database: "$SNOWFLAKE_DATABASE"
+                schema: "$SNOWFLAKE_SCHEMA"
+                role: "$SNOWFLAKE_ROLE"
+                warehouse: "$SNOWFLAKE_WAREHOUSE"
+                threads: 8
+                client_session_keep_alive: false
+          EOF
+          echo "---- Rendered profiles.yml (secrets auto-masked by GitHub) ----"
+          cat profiles.yml
+
       - name: Deploy validation dbt project object
         working-directory: dbt
         run: |
@@ -120,6 +153,33 @@ jobs:
           SNOWFLAKE_SCHEMA: ""
         run: |
           snow sql -q "CREATE SCHEMA IF NOT EXISTS \"$SNOWFLAKE_DATABASE\".\"DEMO_SCHEMA\"" -x
+
+      - name: Render profiles.yml (literal values, no Jinja)
+        working-directory: dbt
+        run: |
+          cat > profiles.yml <<EOF
+          dbt_snowflake_profile:
+            target: dev
+            outputs:
+              dev:
+                type: snowflake
+                database: "$SNOWFLAKE_DATABASE"
+                schema: "$SNOWFLAKE_SCHEMA"
+                role: "$SNOWFLAKE_ROLE"
+                warehouse: "$SNOWFLAKE_WAREHOUSE"
+                threads: 4
+                client_session_keep_alive: false
+              prod:
+                type: snowflake
+                database: "$SNOWFLAKE_DATABASE"
+                schema: "$SNOWFLAKE_SCHEMA"
+                role: "$SNOWFLAKE_ROLE"
+                warehouse: "$SNOWFLAKE_WAREHOUSE"
+                threads: 8
+                client_session_keep_alive: false
+          EOF
+          echo "---- Rendered profiles.yml (secrets auto-masked by GitHub) ----"
+          cat profiles.yml
 
       - name: Deploy PR-scoped dbt project object
         working-directory: dbt
@@ -183,6 +243,33 @@ jobs:
           SNOWFLAKE_SCHEMA: ""
         run: |
           snow sql -q "CREATE SCHEMA IF NOT EXISTS \"$SNOWFLAKE_DATABASE\".\"DEMO_SCHEMA\"" -x
+
+      - name: Render profiles.yml (literal values, no Jinja)
+        working-directory: dbt
+        run: |
+          cat > profiles.yml <<EOF
+          dbt_snowflake_profile:
+            target: dev
+            outputs:
+              dev:
+                type: snowflake
+                database: "$SNOWFLAKE_DATABASE"
+                schema: "$SNOWFLAKE_SCHEMA"
+                role: "$SNOWFLAKE_ROLE"
+                warehouse: "$SNOWFLAKE_WAREHOUSE"
+                threads: 4
+                client_session_keep_alive: false
+              prod:
+                type: snowflake
+                database: "$SNOWFLAKE_DATABASE"
+                schema: "$SNOWFLAKE_SCHEMA"
+                role: "$SNOWFLAKE_ROLE"
+                warehouse: "$SNOWFLAKE_WAREHOUSE"
+                threads: 8
+                client_session_keep_alive: false
+          EOF
+          echo "---- Rendered profiles.yml (secrets auto-masked by GitHub) ----"
+          cat profiles.yml
 
       - name: Deploy production dbt project object (new version)
         working-directory: dbt
