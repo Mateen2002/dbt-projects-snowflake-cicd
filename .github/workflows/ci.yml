@@ -23,13 +23,6 @@ env:
     DBT_CI_${{ github.event.pull_request.number || github.run_id }}
 
 jobs:
-
-  # ============================================================
-  # Stage 1 - Validate dbt Project
-  # Deploys a throwaway project object and compiles it.
-  # Nothing runs against real data; this only checks the project
-  # parses/compiles cleanly inside Snowflake.
-  # ============================================================
   dbt-project-validate:
     name: dbt Project Deploy & Compile Validation
     runs-on: ubuntu-latest
@@ -106,6 +99,7 @@ jobs:
             --database "$SNOWFLAKE_DATABASE" \
             --schema "$SNOWFLAKE_SCHEMA" \
             --force \
+            --external-access-integration dbt_ext_access \
             -x
 
       - name: Compile dbt project (parse/compile check only)
@@ -119,12 +113,6 @@ jobs:
         run: |
           snow dbt drop "${{ env.CI_DBT_PROJECT_NAME }}_VALIDATE" -x || true
 
-
-  # ============================================================
-  # Stage 2 - Pull Request CI
-  # Deploys a PR-scoped versioned dbt project object and runs a
-  # real build against a dev schema, then tears the object down.
-  # ============================================================
   dbt-pr-ci:
     name: dbt PR Build & Test
     runs-on: ubuntu-latest
@@ -192,6 +180,7 @@ jobs:
             --database "$SNOWFLAKE_DATABASE" \
             --schema "$SNOWFLAKE_SCHEMA" \
             --force \
+            --external-access-integration dbt_ext_access \
             -x
 
       - name: Build & test against dev schema
@@ -205,12 +194,6 @@ jobs:
         run: |
           snow dbt drop "${{ env.CI_DBT_PROJECT_NAME }}" -x || true
 
-
-  # ============================================================
-  # Stage 3 - Production Deployment
-  # Deploys (or updates) the persistent production dbt project
-  # object and pins the newly deployed version as default.
-  # ============================================================
   dbt-deploy-prod:
     name: Production dbt Project Deployment
     runs-on: ubuntu-latest
@@ -283,6 +266,7 @@ jobs:
             --schema "$SNOWFLAKE_SCHEMA" \
             --default-target prod \
             --force \
+            --external-access-integration dbt_ext_access \
             -x
 
       - name: Run production build
