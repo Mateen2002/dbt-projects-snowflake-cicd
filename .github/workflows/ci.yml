@@ -41,7 +41,7 @@ jobs:
       SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
       SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
       SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
-      SNOWFLAKE_SCHEMA: DBT_CI_VALIDATE
+      SNOWFLAKE_SCHEMA: DEMO_SCHEMA
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -52,6 +52,12 @@ jobs:
         uses: snowflakedb/snowflake-actions@v3
         with:
           cli-version: ${{ env.SNOWFLAKE_CLI_VERSION }}
+
+      - name: Ensure CI schema exists
+        env:
+          SNOWFLAKE_SCHEMA: ""
+        run: |
+          snow sql -q "CREATE SCHEMA IF NOT EXISTS \"$SNOWFLAKE_DATABASE\".\"DEMO_SCHEMA\"" -x
 
       - name: Test connection
         run: snow connection test -x
@@ -97,7 +103,7 @@ jobs:
       SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
       SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
       SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
-      SNOWFLAKE_SCHEMA: DBT_DEV
+      SNOWFLAKE_SCHEMA: DEMO_SCHEMA
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -108,6 +114,12 @@ jobs:
         uses: snowflakedb/snowflake-actions@v3
         with:
           cli-version: ${{ env.SNOWFLAKE_CLI_VERSION }}
+
+      - name: Ensure dev schema exists
+        env:
+          SNOWFLAKE_SCHEMA: ""
+        run: |
+          snow sql -q "CREATE SCHEMA IF NOT EXISTS \"$SNOWFLAKE_DATABASE\".\"DEMO_SCHEMA\"" -x
 
       - name: Deploy PR-scoped dbt project object
         working-directory: dbt
@@ -154,7 +166,7 @@ jobs:
       SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
       SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
       SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
-      SNOWFLAKE_SCHEMA: DBT_PROD
+      SNOWFLAKE_SCHEMA: DEMO_SCHEMA
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -165,6 +177,12 @@ jobs:
         uses: snowflakedb/snowflake-actions@v3
         with:
           cli-version: ${{ env.SNOWFLAKE_CLI_VERSION }}
+
+      - name: Ensure prod schema exists
+        env:
+          SNOWFLAKE_SCHEMA: ""
+        run: |
+          snow sql -q "CREATE SCHEMA IF NOT EXISTS \"$SNOWFLAKE_DATABASE\".\"DEMO_SCHEMA\"" -x
 
       - name: Deploy production dbt project object (new version)
         working-directory: dbt
