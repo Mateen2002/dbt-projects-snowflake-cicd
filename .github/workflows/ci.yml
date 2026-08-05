@@ -1,11 +1,10 @@
-name: dbt Snowflake CI/CD Pipeline
+name: dbt Projects on Snowflake - CI/CD Pipeline
 
 on:
   push:
     branches:
       - main
       - dev
-
   pull_request:
     branches:
       - main
@@ -13,221 +12,173 @@ on:
 
 permissions:
   contents: read
-  actions: write
+  actions: read
 
 env:
-  PYTHON_VERSION: "3.11"
+  SNOWFLAKE_CLI_VERSION: "3.16.0"
+  # Object name for the persistent production dbt project object.
+  PROD_DBT_PROJECT_NAME: "DBT_PROD_PROJECT"
+  # Every non-prod run gets its own scoped object name so PRs/pushes never collide.
+  CI_DBT_PROJECT_NAME: >-
+    DBT_CI_${{ github.event.pull_request.number || github.run_id }}
+
 jobs:
 
-# ============================================================
-# Stage 1 - Validate dbt Project
-# No Snowflake connection required
-# ============================================================
-
-  dbt-build-validate:
-
-    name: dbt Parse & Compile Validation
-
+  # ============================================================
+  # Stage 1 - Validate dbt Project
+  # Deploys a throwaway project object and compiles it.
+  # Nothing runs against real data; this only checks the project
+  # parses/compiles cleanly inside Snowflake.
+  # ============================================================
+  dbt-project-validate:
+    name: dbt Project Deploy & Compile Validation
     runs-on: ubuntu-latest
-
-    steps:
-
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-
-
-      - name: Install dbt
-        run: |
-          python -m pip install --upgrade pip
-          pip install dbt-core dbt-snowflake
-      - name: Install dbt packages
-        working-directory: dbt
-        run: |
-          dbt deps
-      - name: dbt Parse
-        working-directory: dbt
-        run: |
-          dbt parse
-      - name: dbt Parse Validation
-        working-directory: dbt
-        run: |
-          dbt parse
-
-
-
-# ============================================================
-# Stage 2 - Pull Request Slim CI
-# ============================================================
-
-
-  dbt-slim-ci:
-    name: dbt Slim CI
-    runs-on: ubuntu-latest
-    needs:
-      - dbt-build-validate
-    if: github.event_name == 'pull_request'
     env:
-      DBT_PROFILES_DIR: .
       SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
       SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+      SNOWFLAKE_AUTHENTICATOR: SNOWFLAKE_JWT
       SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
-      SNOWFLAKE_PRIVATE_KEY_PASSPHRASE:
-        ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
-      SNOWFLAKE_ROLE:
-        ${{ secrets.SNOWFLAKE_ROLE }}
-      SNOWFLAKE_WAREHOUSE:
-        ${{ secrets.SNOWFLAKE_WAREHOUSE }}
-      SNOWFLAKE_DATABASE:
-        ${{ secrets.SNOWFLAKE_DATABASE }}
-      SNOWFLAKE_SCHEMA:
-        DBT_DEV
-      SNOWFLAKE_PRIVATE_KEY_PATH:
-        /tmp/snowflake_rsa_key.p8
+      SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
+      SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
+      SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
+      SNOWFLAKE_SCHEMA: DBT_CI_VALIDATE
     steps:
-      - name: Checkout
+      - name: Checkout code
         uses: actions/checkout@v4
-      - name: Setup Python
-        uses: actions/setup-python@v5
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Install dependencies
-        run: |
-          pip install dbt-core dbt-snowflake
-          pip install snowflake-connector-python cryptography
-      - name: Setup RSA Key
-        run: |
-          echo "$SNOWFLAKE_PRIVATE_KEY" \
-          | sed 's/\\n/\n/g' \
-          > $SNOWFLAKE_PRIVATE_KEY_PATH
-          chmod 600 $SNOWFLAKE_PRIVATE_KEY_PATH
-      - name: Validate RSA Key
-        run: |
-          python <<'PY'
-          from cryptography.hazmat.primitives import serialization
-          with open(
-              "/tmp/snowflake_rsa_key.p8",
-              "rb"
-          ) as f:
-              serialization.load_pem_private_key(
-                  f.read(),
-                  password=None
-              )
-          print(
-              "RSA key OK"
-          )
-          PY
-      - name: Snowflake Preflight
-        run: |
-          python scripts/snowflake_preflight.py
-      - name: Install dbt packages
+          persist-credentials: false
+
+      - name: Set up Snowflake CLI
+        uses: snowflakedb/snowflake-actions@v3
+        with:
+          cli-version: ${{ env.SNOWFLAKE_CLI_VERSION }}
+
+      - name: Test connection
+        run: snow connection test -x
+
+      - name: Deploy validation dbt project object
         working-directory: dbt
         run: |
-          dbt deps
-      - name: Download Production Manifest
-        continue-on-error: true
-        uses: dawidd6/action-download-artifact@v6
-        with:
-          name: dbt-production-manifest
-          workflow: ci.yml
-          branch: main
-          path: dbt/state
-      - name: dbt Slim CI Build
-        working-directory: dbt
+          snow dbt deploy "${{ env.CI_DBT_PROJECT_NAME }}_VALIDATE" \
+            --source . \
+            --database "$SNOWFLAKE_DATABASE" \
+            --schema "$SNOWFLAKE_SCHEMA" \
+            --force \
+            -x
+
+      - name: Compile dbt project (parse/compile check only)
         run: |
-          if [ -f state/manifest.json ]
-          then
-            dbt build \
-            --target dev \
-            --select state:modified+ \
-            --state state
-          else
-            dbt build \
-            --target dev
-          fi
+          snow dbt execute "${{ env.CI_DBT_PROJECT_NAME }}_VALIDATE" \
+            -- compile \
+            -x
+
+      - name: Clean up validation object
+        if: always()
+        run: |
+          snow dbt drop "${{ env.CI_DBT_PROJECT_NAME }}_VALIDATE" -x || true
 
 
-# ============================================================
-# Stage 3 - Production Deployment
-# ============================================================
-  dbt-deploy:
-    name: Production Deployment
+  # ============================================================
+  # Stage 2 - Pull Request CI
+  # Deploys a PR-scoped versioned dbt project object and runs a
+  # real build against a dev schema, then tears the object down.
+  # ============================================================
+  dbt-pr-ci:
+    name: dbt PR Build & Test
     runs-on: ubuntu-latest
     needs:
-      - dbt-build-validate
-    if: github.event_name == 'push' &&
-        github.ref == 'refs/heads/main'
+      - dbt-project-validate
+    if: github.event_name == 'pull_request'
     env:
-      DBT_PROFILES_DIR: .
-      SNOWFLAKE_ACCOUNT:
-        ${{ secrets.SNOWFLAKE_ACCOUNT }}
-      SNOWFLAKE_USER:
-        ${{ secrets.SNOWFLAKE_USER }}
-      SNOWFLAKE_PRIVATE_KEY:
-        ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
-      SNOWFLAKE_PRIVATE_KEY_PASSPHRASE:
-        ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
-      SNOWFLAKE_ROLE:
-        ${{ secrets.SNOWFLAKE_ROLE }}
-      SNOWFLAKE_WAREHOUSE:
-        ${{ secrets.SNOWFLAKE_WAREHOUSE }}
-      SNOWFLAKE_DATABASE:
-        ${{ secrets.SNOWFLAKE_DATABASE }}
-      SNOWFLAKE_SCHEMA:
-        DBT_PROD
-      SNOWFLAKE_PRIVATE_KEY_PATH:
-        /tmp/snowflake_rsa_key.p8
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+      SNOWFLAKE_AUTHENTICATOR: SNOWFLAKE_JWT
+      SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+      SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
+      SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
+      SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
+      SNOWFLAKE_SCHEMA: DBT_DEV
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Setup Python
-        uses: actions/setup-python@v5
         with:
-          python-version:
-            ${{ env.PYTHON_VERSION }}
-      - name: Install dependencies
-        run: |
-          pip install dbt-core dbt-snowflake
-          pip install snowflake-connector-python cryptography
-      - name: Setup RSA Key
-        run: |
-          echo "$SNOWFLAKE_PRIVATE_KEY" \
-          | sed 's/\\n/\n/g' \
-          > $SNOWFLAKE_PRIVATE_KEY_PATH
-          chmod 600 $SNOWFLAKE_PRIVATE_KEY_PATH
-      - name: Validate RSA Key
-        run: |
-          python <<'PY'
-          from cryptography.hazmat.primitives import serialization
-          with open(
-              "/tmp/snowflake_rsa_key.p8",
-              "rb"
-          ) as f:
-              serialization.load_pem_private_key(
-                  f.read(),
-                  password=None
-              )
-          print("RSA key OK")
-          PY
-      - name: Snowflake Preflight
-        run: |
-          python scripts/snowflake_preflight.py
-      - name: Install dbt packages
+          persist-credentials: false
+
+      - name: Set up Snowflake CLI
+        uses: snowflakedb/snowflake-actions@v3
+        with:
+          cli-version: ${{ env.SNOWFLAKE_CLI_VERSION }}
+
+      - name: Deploy PR-scoped dbt project object
         working-directory: dbt
         run: |
-          dbt deps
-      - name: Production dbt Build
+          snow dbt deploy "${{ env.CI_DBT_PROJECT_NAME }}" \
+            --source . \
+            --database "$SNOWFLAKE_DATABASE" \
+            --schema "$SNOWFLAKE_SCHEMA" \
+            --force \
+            -x
+
+      - name: Build & test against dev schema
+        run: |
+          snow dbt execute "${{ env.CI_DBT_PROJECT_NAME }}" \
+            -- build --select "state:modified+" --defer --state prod \
+            -x
+
+      - name: Tear down PR project object
+        if: always()
+        run: |
+          snow dbt drop "${{ env.CI_DBT_PROJECT_NAME }}" -x || true
+
+
+  # ============================================================
+  # Stage 3 - Production Deployment
+  # Deploys (or updates) the persistent production dbt project
+  # object and pins the newly deployed version as default.
+  # ============================================================
+  dbt-deploy-prod:
+    name: Production dbt Project Deployment
+    runs-on: ubuntu-latest
+    needs:
+      - dbt-project-validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: dbt-prod-deploy
+      cancel-in-progress: false
+    environment: prod
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+      SNOWFLAKE_AUTHENTICATOR: SNOWFLAKE_JWT
+      SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+      SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
+      SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
+      SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
+      SNOWFLAKE_SCHEMA: DBT_PROD
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Snowflake CLI
+        uses: snowflakedb/snowflake-actions@v3
+        with:
+          cli-version: ${{ env.SNOWFLAKE_CLI_VERSION }}
+
+      - name: Deploy production dbt project object (new version)
         working-directory: dbt
         run: |
-          dbt build --target prod
-      - name: Upload Manifest
-        uses: actions/upload-artifact@v4
-        with:
-          name: dbt-production-manifest
-          path: dbt/target/manifest.json
-          retention-days: 90
+          snow dbt deploy "${{ env.PROD_DBT_PROJECT_NAME }}" \
+            --source . \
+            --database "$SNOWFLAKE_DATABASE" \
+            --schema "$SNOWFLAKE_SCHEMA" \
+            --default-target prod \
+            --force \
+            -x
+
+      - name: Run production build
+        run: |
+          snow dbt execute "${{ env.PROD_DBT_PROJECT_NAME }}" \
+            -- build --target prod \
+            -x
