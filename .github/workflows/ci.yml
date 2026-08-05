@@ -62,11 +62,14 @@ jobs:
       - name: Test connection
         run: snow connection test -x
 
-      - name: Show dbt_project.yml profile name (diagnostic)
+      - name: Show dbt_project.yml as seen by CI (diagnostic)
         working-directory: dbt
         run: |
-          echo "---- dbt_project.yml 'profile:' line ----"
-          grep -i "^profile:" dbt_project.yml || echo "No top-level 'profile:' key found in dbt_project.yml"
+          echo "---- Full contents of dbt_project.yml as checked out ----"
+          cat dbt_project.yml
+          echo "---- git info ----"
+          echo "Branch/ref: ${{ github.ref }}"
+          echo "Commit SHA: ${{ github.sha }}"
 
       - name: Render profiles.yml (literal values, no Jinja)
         working-directory: dbt
