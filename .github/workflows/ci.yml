@@ -53,6 +53,17 @@ jobs:
         with:
           cli-version: ${{ env.SNOWFLAKE_CLI_VERSION }}
 
+      - name: Debug auth
+        run: |
+          echo "Authenticator=$SNOWFLAKE_AUTHENTICATOR"
+
+          if [ -z "$SNOWFLAKE_PRIVATE_KEY" ]; then
+            echo "PRIVATE KEY IS EMPTY"
+            exit 1
+          else
+            echo "PRIVATE KEY EXISTS"
+          fi
+          
       - name: Test connection
         run: snow connection test -x
 
