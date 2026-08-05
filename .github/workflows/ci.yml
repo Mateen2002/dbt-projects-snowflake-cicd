@@ -63,7 +63,19 @@ jobs:
           else
             echo "PRIVATE KEY EXISTS"
           fi
-          
+      
+      - name: Check key format
+        run: |
+            python3 - <<'PY'
+            import os
+
+            key = os.environ["SNOWFLAKE_PRIVATE_KEY"]
+
+            print("Length:", len(key))
+            print("Contains BEGIN:", "BEGIN PRIVATE KEY" in key)
+            print("Contains literal \\n:", "\\n" in key)
+            print("Contains real newline:", "\n" in key)
+            PY
       - name: Test connection
         run: snow connection test -x
 
