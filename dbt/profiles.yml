@@ -3,28 +3,18 @@ dbt_snowflake_profile:
   outputs:
     dev:
       type: snowflake
-      account: "{{ env_var('SNOWFLAKE_ACCOUNT', 'NNGLRRY-AR68754') }}"
-      user: "{{ env_var('SNOWFLAKE_USER', 'SVC_GITHUB_CI') }}"
-      authenticator: SNOWFLAKE_JWT
-      private_key_path: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PATH', '/tmp/snowflake_rsa_key.p8') }}"
-      private_key_passphrase: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PASSPHRASE', '') }}"
-      role: "{{ env_var('SNOWFLAKE_ROLE', 'GITHUB_CI_ROLE') }}"
-      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'COMPUTE_WH') }}"
-      database: "{{ env_var('SNOWFLAKE_DATABASE', 'demo_db') }}"
-      schema: "{{ env_var('SNOWFLAKE_SCHEMA', 'DBT_DEV') }}"
+      database: "${SNOWFLAKE_DATABASE}"
+      schema: "${SNOWFLAKE_SCHEMA}"
+      role: "${SNOWFLAKE_ROLE}"
+      warehouse: "${SNOWFLAKE_WAREHOUSE}"
       threads: 4
-      client_session_keep_alive: False
+      client_session_keep_alive: false
 
     prod:
       type: snowflake
-      account: "{{ env_var('SNOWFLAKE_ACCOUNT', 'NNGLRRY-AR68754') }}"
-      user: "{{ env_var('SNOWFLAKE_USER', 'SVC_GITHUB_CI') }}"
-      authenticator: SNOWFLAKE_JWT
-      private_key_path: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PATH', '/tmp/snowflake_rsa_key.p8') }}"
-      private_key_passphrase: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PASSPHRASE', '') }}"
-      role: "{{ env_var('SNOWFLAKE_ROLE', 'GITHUB_CI_ROLE') }}"
-      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'COMPUTE_WH') }}"
-      database: "{{ env_var('SNOWFLAKE_DATABASE', 'demo_db') }}"
-      schema: "{{ env_var('SNOWFLAKE_SCHEMA', 'DBT_DEV') }}"
+      database: "${SNOWFLAKE_DATABASE}"
+      schema: "${SNOWFLAKE_SCHEMA}"
+      role: "${SNOWFLAKE_ROLE}"
+      warehouse: "${SNOWFLAKE_WAREHOUSE}"
       threads: 8
-      client_session_keep_alive: False
+      client_session_keep_alive: false
