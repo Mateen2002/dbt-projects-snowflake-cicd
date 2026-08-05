@@ -99,7 +99,6 @@ jobs:
             --database "$SNOWFLAKE_DATABASE" \
             --schema "$SNOWFLAKE_SCHEMA" \
             --force \
-            --external-access-integration dbt_ext_access \
             -x
 
       - name: Compile dbt project (parse/compile check only)
@@ -180,7 +179,6 @@ jobs:
             --database "$SNOWFLAKE_DATABASE" \
             --schema "$SNOWFLAKE_SCHEMA" \
             --force \
-            --external-access-integration dbt_ext_access \
             -x
 
       - name: Build & test against dev schema
@@ -266,7 +264,6 @@ jobs:
             --schema "$SNOWFLAKE_SCHEMA" \
             --default-target prod \
             --force \
-            --external-access-integration dbt_ext_access \
             -x
 
       - name: Run production build
