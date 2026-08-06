@@ -103,7 +103,7 @@ jobs:
 
       - name: Compile dbt project (parse/compile check only)
         run: |
-          snow dbt execute "${{ env.CI_DBT_PROJECT_NAME }}_VALIDATE" -- compile -x
+          snow dbt execute -x "${{ env.CI_DBT_PROJECT_NAME }}_VALIDATE" compile
       
       - name: Clean up validation object
         if: always()
