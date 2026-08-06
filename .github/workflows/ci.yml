@@ -50,8 +50,8 @@ jobs:
       - name: Ensure CI schema exists
         env:
           SNOWFLAKE_SCHEMA: ""
-        run: |
-          snow sql -q "CREATE SCHEMA IF NOT EXISTS \"$SNOWFLAKE_DATABASE\".\"DEMO_SCHEMA\"" -x
+        # run: |
+        #   snow sql -q "CREATE SCHEMA IF NOT EXISTS \"$SNOWFLAKE_DATABASE\".\"DEMO_SCHEMA\"" -x
 
       - name: Test connection
         run: snow connection test -x
