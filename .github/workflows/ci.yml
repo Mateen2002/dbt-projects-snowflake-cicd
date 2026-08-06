@@ -266,8 +266,12 @@ jobs:
             --force \
             -x
 
+      # - name: Run production build
+      #   run: |
+      #     snow dbt execute "${{ env.PROD_DBT_PROJECT_NAME }}" \
+      #       -- build --target prod \
+      #       -x
+
       - name: Run production build
         run: |
-          snow dbt execute "${{ env.PROD_DBT_PROJECT_NAME }}" \
-            -- build --target prod \
-            -x
+          snow dbt execute -x "${{ env.PROD_DBT_PROJECT_NAME }}" build --target prod
