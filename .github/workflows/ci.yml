@@ -47,10 +47,7 @@ jobs:
         with:
           cli-version: ${{ env.SNOWFLAKE_CLI_VERSION }}
 
-      - name: Ensure CI schema exists
-        env:
-          SNOWFLAKE_SCHEMA: ""
-        
+      
       - name: Test connection
         run: snow connection test -x
 
