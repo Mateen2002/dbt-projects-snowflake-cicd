@@ -31,6 +31,7 @@ jobs:
       SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
       SNOWFLAKE_AUTHENTICATOR: SNOWFLAKE_JWT
       SNOWFLAKE_PRIVATE_KEY_RAW: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+      PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
       SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
       SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
       SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
@@ -104,7 +105,7 @@ jobs:
       - name: Compile dbt project (parse/compile check only)
         run: |
           snow dbt execute -x "${{ env.CI_DBT_PROJECT_NAME }}_VALIDATE" compile
-      
+
       - name: Clean up validation object
         if: always()
         run: |
@@ -121,6 +122,7 @@ jobs:
       SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
       SNOWFLAKE_AUTHENTICATOR: SNOWFLAKE_JWT
       SNOWFLAKE_PRIVATE_KEY_RAW: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+      PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
       SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
       SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
       SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
@@ -181,9 +183,8 @@ jobs:
 
       - name: Build & test against dev schema
         run: |
-          snow dbt execute "${{ env.CI_DBT_PROJECT_NAME }}" \
-            -- build --select "state:modified+" --defer --state prod \
-            -x
+          snow dbt execute -x "${{ env.CI_DBT_PROJECT_NAME }}" build \
+            --select "state:modified+" --defer --state prod
 
       - name: Tear down PR project object
         if: always()
@@ -205,6 +206,7 @@ jobs:
       SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
       SNOWFLAKE_AUTHENTICATOR: SNOWFLAKE_JWT
       SNOWFLAKE_PRIVATE_KEY_RAW: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+      PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
       SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
       SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
       SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
@@ -263,12 +265,6 @@ jobs:
             --default-target prod \
             --force \
             -x
-
-      # - name: Run production build
-      #   run: |
-      #     snow dbt execute "${{ env.PROD_DBT_PROJECT_NAME }}" \
-      #       -- build --target prod \
-      #       -x
 
       - name: Run production build
         run: |
