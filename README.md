@@ -1,6 +1,6 @@
 # dbt Snowflake CI/CD Pipeline Repository
 
-This repository contains a full **dbt (data build tool)** project integrated with **Snowflake** and automated through **GitHub Actions CI/CD**.
+This repository contains a **dbt project** deployed and executed using **[dbt Projects on Snowflake](https://docs.snowflake.com/en/user-guide/data-engineering/dbt-projects-on-snowflake)** — dbt's `build`/`compile`/`run`/`test` commands execute natively *inside* Snowflake, not on a separate compute host. Deployment and orchestration are automated through GitHub Actions using the **Snowflake CLI (`snow`)**.
 
 ## 📁 Repository Directory Structure
 
@@ -11,35 +11,37 @@ dbt-snowflake/
 │   │   └── verify-pr-approval.js                 # PR approval enforcement script
 │   ├── workflows/
 │   │   ├── auto-request-reviewers.yml            # Auto-requests code reviewers on PR open
-│   │   ├── ci.yml                                # Main dbt Snowflake CI/CD pipeline
+│   │   ├── ci.yml                                # Main dbt Projects on Snowflake CI/CD pipeline
 │   │   └── pr-review-required.yml                # Validates approvals & updates PR labels/comments
 │   └── CODEOWNERS                                # Code ownership definition
 ├── dbt/                                          # Dedicated dbt project directory
 │   ├── analyses/
-│   │   └── example_analysis.sql                  # Compiled dbt SQL analysis queries
-│   ├── macros/                                   # Custom dbt macros
+│   │   └── example_analysis.sql
+│   ├── macros/
 │   ├── models/
 │   │   ├── staging/
-│   │   │   ├── stg_demo_table_0.sql              # Staging view model
-│   │   │   └── stg_demo_table_1.sql              # Staging view model
+│   │   │   ├── stg_demo_table_0.sql              # Staging model (record_id, record_name, created_timestamp, source_table)
+│   │   │   ├── stg_demo_table_1.sql              # Staging model
+│   │   │   └── stg_demo_table_2.sql              # Staging model
 │   │   ├── marts/
-│   │   │   └── fct_demo_summary.sql              # Marts table model
+│   │   │   ├── fct_demo_summary.sql              # Fact model consolidating demo tables
+│   │   │   └── dim_demo_records.sql              # Deduplicated dimension-style mart
 │   │   ├── schema.yml                            # Model documentation & quality tests
 │   │   └── sources.yml                           # Snowflake source definitions
 │   ├── seeds/
-│   │   └── sample_demo_data.csv                  # Seed CSV file
+│   │   └── sample_demo_data.csv
 │   ├── snapshots/
-│   │   └── orders_snapshot.sql                   # Type-2 SCD Snapshot definition
+│   │   └── orders_snapshot.sql
 │   ├── tests/
-│   │   └── assert_positive_ids.sql               # Singular dbt test
-│   ├── dbt_project.yml                           # Core dbt project configuration
-│   ├── packages.yml                              # dbt package dependencies
-│   └── profiles.yml                              # Snowflake Key-Pair (RSA) dbt connection profiles
-├── scripts/
-│   └── setup_dbt_key.sh                          # RSA Key file setup script for dbt
-├── .gitignore                                    # Git ignore patterns for dbt & secrets
-└── README.md                                     # Repository documentation
+│   │   └── assert_positive_ids.sql
+│   ├── dbt_project.yml                           # Core dbt project configuration (profile: 'dbt_snowflake_profile')
+│   ├── packages.yml                              # dbt package dependencies (dbt-labs/dbt_utils)
+│   └── profiles.yml                              # ⚠️ Rendered fresh at CI time — do not hand-edit, see below
+├── setup_dbt_external_access.sql                 # One-time Snowflake setup: network rule + external access integration
+└── README.md
 ```
+
+> ⚠️ **`dbt/profiles.yml` is generated on every CI run** by a "Render profiles.yml" step in `ci.yml`, and gets overwritten rather than hand-maintained. See [profiles.yml constraints](#-profilesyml-constraints) below.
 
 ---
 
@@ -51,14 +53,19 @@ Configure the following secrets under **Repository Settings ➔ Secrets and vari
 |---|---|---|
 | `SNOWFLAKE_ACCOUNT` | Snowflake account identifier | `xy12345.us-east-1` |
 | `SNOWFLAKE_USER` | Service account username | `SVC_GITHUB_CI` |
-| `SNOWFLAKE_PRIVATE_KEY` | RSA Private Key (PEM format string) | `-----BEGIN PRIVATE KEY-----...` |
-| `SNOWFLAKE_PRIVATE_KEY_PASSPHRASE` | (Optional) Passphrase for private key | `mySecretPassphrase` |
-| `SNOWFLAKE_ROLE` | Snowflake role to assume | `GITHUB_CI_ROLE` or `SYSADMIN` |
+| `SNOWFLAKE_PRIVATE_KEY` | RSA private key, raw PEM content (unencrypted — no passphrase in use) | `-----BEGIN PRIVATE KEY-----...` |
+| `SNOWFLAKE_ROLE` | Snowflake role used both to deploy the dbt project object *and* to execute it | `GITHUB_CI_ROLE` |
 | `SNOWFLAKE_WAREHOUSE` | Snowflake virtual warehouse | `COMPUTE_WH` |
-| `SNOWFLAKE_DATABASE` | Target Snowflake database | `DEMO_DB` / `ANALYTICS` |
-| `SNOWFLAKE_SCHEMA` | Target Snowflake schema | `DBT_DEV` / `DBT_PROD` |
+| `SNOWFLAKE_DATABASE` | Target Snowflake database | `DEMO_DB` |
+
+The workflow also sets `SNOWFLAKE_SCHEMA` directly in its env (currently `DEMO_SCHEMA`, shared across validate/PR/prod jobs). There is no `SNOWFLAKE_PRIVATE_KEY_PASSPHRASE` secret in use, since the key is unencrypted.
 
 ---
+
+## 🧱 One-Time Snowflake Setup
+
+### 1. Role, warehouse, database, service user
+Standard Snowflake account bootstrapping (`GITHUB_CI_ROLE`, `SVC_GITHUB_CI`, key-pair auth) — set this up per your account's usual process before wiring up the secrets above.
 
 ## 🧱 Bootstrap Snowflake Role and Service User
 
@@ -78,52 +85,104 @@ snowsql -a your-account -u your-admin-user -r ACCOUNTADMIN -f scripts/create_sno
 
 The defaults create a service user named `SVC_GITHUB_CI` and a role named `GITHUB_CI_ROLE` for the dbt CI workflow.
 
----
 
-## 🚀 CI/CD Pipeline Workflow Stages
+### 2. External Access Integration (required for `dbt_utils`)
+`packages.yml` pulls `dbt-labs/dbt_utils` from the dbt Package Hub. Because dbt Projects on Snowflake executes inside Snowflake's sandbox, Snowflake needs explicit network egress permission to fetch it. Run this once as `ACCOUNTADMIN` (or an equivalent role):
 
-1. **`dbt-build-validate`**:
-   - Parses and dry-compiles the dbt project (`cd dbt && dbt parse && dbt compile`).
+```sql
+-- See setup_dbt_external_access.sql for the full script
+CREATE OR REPLACE NETWORK RULE dbt_network_rule
+  MODE = EGRESS
+  TYPE = HOST_PORT
+  VALUE_LIST = ('hub.getdbt.com', 'codeload.github.com');
 
-2. **`dbt-slim-ci`** (Triggers on Pull Requests):
-   - Configures RSA key authentication via `scripts/setup_dbt_key.sh`.
-   - Downloads main branch `manifest.json` state artifact.
-   - Executes Slim CI to build & test only modified models and downstream dependencies:
-     ```bash
-     cd dbt
-     dbt run --target dev --select state:modified+ --state ./state
-     dbt test --target dev --select state:modified+ --state ./state
-     ```
+CREATE OR REPLACE EXTERNAL ACCESS INTEGRATION dbt_ext_access
+  ALLOWED_NETWORK_RULES = (dbt_network_rule)
+  ENABLED = TRUE;
 
-3. **`dbt-deploy`** (Triggers on Pushes to `main` / `dev`):
-   - Builds seeds, models, and runs data quality tests on production:
-     ```bash
-     cd dbt
-     dbt seed --target prod
-     dbt run --target prod
-     dbt test --target prod
-     ```
-   - Uploads `dbt/target/manifest.json` as a build artifact for future PR state deferral.
+GRANT USAGE ON INTEGRATION dbt_ext_access TO ROLE GITHUB_CI_ROLE;
+```
+
+If you add packages that pull from other hosts (raw GitHub URLs, etc.), extend `VALUE_LIST` accordingly. **Private git-hosted dbt packages are not supported** by dbt Projects on Snowflake.
 
 ---
 
-## 🛠️ Local Development Quickstart
+## 📄 `profiles.yml` Constraints
+
+dbt Projects on Snowflake requires:
+
+- **No Jinja / `env_var()` templating.** `role`, `warehouse`, `database`, and `schema` must be **literal strings** — Snowflake does not render `{{ env_var(...) }}` when running a deployed project object.
+- **No credentials in the file at all.** `account`, `user`, `authenticator`, `private_key_path`, etc. are unnecessary — the project executes under whichever role/session deployed it.
+- **The `profile:` name in `dbt_project.yml`** (`dbt_snowflake_profile`) must exactly match the top-level key in `profiles.yml`.
+
+Because of this, `ci.yml` renders `profiles.yml` fresh on every run from the job's secrets/env, right before each `snow dbt deploy` call:
+
+```yaml
+- name: Render profiles.yml (literal values, no Jinja)
+  working-directory: dbt
+  run: |
+    cat > profiles.yml <<EOF
+    dbt_snowflake_profile:
+      target: dev
+      outputs:
+        dev:
+          type: snowflake
+          database: "$SNOWFLAKE_DATABASE"
+          schema: "$SNOWFLAKE_SCHEMA"
+          role: "$SNOWFLAKE_ROLE"
+          warehouse: "$SNOWFLAKE_WAREHOUSE"
+          threads: 4
+        prod:
+          ...
+    EOF
+```
+
+---
+
+## 🚀 CI/CD Pipeline Workflow Stages (`ci.yml`)
+
+### 1. `dbt-project-validate` (all pushes and PRs)
+No lasting Snowflake objects created — validates the project deploys and compiles cleanly:
+- Tests the Snowflake CLI connection: `snow connection test -x`
+- Ensures `DEMO_SCHEMA` exists (`CREATE SCHEMA IF NOT EXISTS`)
+- Renders `profiles.yml`
+- Deploys a throwaway project object:
+  `snow dbt deploy "<CI_NAME>_VALIDATE" --source . --external-access-integration dbt_ext_access -x`
+- Compiles it: `snow dbt execute -x "<CI_NAME>_VALIDATE" compile`
+- Drops the throwaway object, even on failure
+
+### 2. `dbt-pr-ci` (pull requests only)
+- Deploys a PR-scoped, versioned project object (`DBT_CI_<PR_number>`)
+- Runs: `snow dbt execute -x "<CI_NAME>" build --select "state:modified+" --defer --state prod`
+- Tears the object down afterward
+
+### 3. `dbt-deploy-prod` (push to `main` only)
+- Gated behind a GitHub `prod` Environment + concurrency group (no overlapping prod deploys)
+- Deploys/updates the **persistent** production project object (`DBT_PROD_PROJECT`)
+- Runs: `snow dbt execute -x "DBT_PROD_PROJECT" build --target prod`
+- No manifest artifact upload/download needed — Snowflake stores run history, logs, and the DAG for the object natively; state for PR defer/select comes from that object directly
+
+---
+
+## 🛠️ Local Development
+
+Local iteration uses the same **Snowflake CLI** as CI — no separate local dbt install required:
 
 ```bash
-# Navigate to dbt subfolder
+# Authenticate once (interactive or key-pair, per your snow CLI config)
+snow connection add
+
 cd dbt
 
-# 1. Install dependencies
-pip install dbt-core dbt-snowflake
+# Deploy your own personal-scoped project object for iteration
+snow dbt deploy "DBT_DEV_<your_name>" --source . --external-access-integration dbt_ext_access
 
-# 2. Install dbt packages
-dbt deps
+# Compile / build / test against it
+snow dbt execute "DBT_DEV_<your_name>" compile
+snow dbt execute "DBT_DEV_<your_name>" build --target dev
 
-# 3. Test Snowflake connection
-dbt debug
-
-# 4. Run seeds, models & tests
-dbt seed
-dbt run
-dbt test
+# Clean up when done
+snow dbt drop "DBT_DEV_<your_name>"
 ```
+
+`profiles.yml` for local use follows the same [constraints](#-profilesyml-constraints) as CI — literal `role`/`warehouse`/`database`/`schema`, no credentials, no Jinja.
