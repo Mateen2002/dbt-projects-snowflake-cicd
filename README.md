@@ -53,40 +53,86 @@ Configure the following secrets under **Repository Settings ➔ Secrets and vari
 |---|---|---|
 | `SNOWFLAKE_ACCOUNT` | Snowflake account identifier | `xy12345.us-east-1` |
 | `SNOWFLAKE_USER` | Service account username | `SVC_GITHUB_CI` |
-| `SNOWFLAKE_PRIVATE_KEY` | RSA private key, raw PEM content (unencrypted — no passphrase in use) | `-----BEGIN PRIVATE KEY-----...` |
+| `SNOWFLAKE_PRIVATE_KEY` | RSA private key, raw PEM content (encrypted with a passphrase) | `-----BEGIN ENCRYPTED PRIVATE KEY-----...` |
+| `SNOWFLAKE_PRIVATE_KEY_PASSPHRASE` | Passphrase for the private key above | `your-passphrase` |
 | `SNOWFLAKE_ROLE` | Snowflake role used both to deploy the dbt project object *and* to execute it | `GITHUB_CI_ROLE` |
 | `SNOWFLAKE_WAREHOUSE` | Snowflake virtual warehouse | `COMPUTE_WH` |
 | `SNOWFLAKE_DATABASE` | Target Snowflake database | `DEMO_DB` |
 
-The workflow also sets `SNOWFLAKE_SCHEMA` directly in its env (currently `DEMO_SCHEMA`, shared across validate/PR/prod jobs). There is no `SNOWFLAKE_PRIVATE_KEY_PASSPHRASE` secret in use, since the key is unencrypted.
+The workflow also sets `SNOWFLAKE_SCHEMA` directly in its env (currently `DEMO_SCHEMA`, shared across validate/PR/prod jobs).
 
 ---
 
 ## 🧱 One-Time Snowflake Setup
 
 ### 1. Role, warehouse, database, service user
-Standard Snowflake account bootstrapping (`GITHUB_CI_ROLE`, `SVC_GITHUB_CI`, key-pair auth) — set this up per your account's usual process before wiring up the secrets above.
 
-## 🧱 Bootstrap Snowflake Role and Service User
+Standard Snowflake account bootstrapping (`GITHUB_CI_ROLE`, `SVC_GITHUB_CI`) — set this up per your account's usual process before wiring up the secrets above. At minimum, the service user needs the CI role as its default role, and that role needs privileges to create/deploy/execute dbt project objects in the target database and schema.
 
-Use the helper scripts in the scripts folder to create the Snowflake role, warehouse, database/schema, and service account used by this project.
+```sql
+USE ROLE USERADMIN; -- or ACCOUNTADMIN
 
-```bash
-# Option 1: run the shell helper (requires SnowSQL and your admin credentials)
-SNOWFLAKE_ACCOUNT="your-account" \
-SNOWFLAKE_USER="your-admin-user" \
-SNOWFLAKE_PASSWORD="your-admin-password" \
-SERVICE_PUBLIC_KEY="MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA..." \
-bash scripts/create_snowflake_role_and_user.sh
+CREATE ROLE IF NOT EXISTS GITHUB_CI_ROLE;
+CREATE USER IF NOT EXISTS SVC_GITHUB_CI
+  DEFAULT_ROLE = GITHUB_CI_ROLE
+  DEFAULT_WAREHOUSE = COMPUTE_WH
+  TYPE = SERVICE;
 
-# Option 2: review and run the SQL template manually in Snowflake
-snowsql -a your-account -u your-admin-user -r ACCOUNTADMIN -f scripts/create_snowflake_role_and_user.sql
+GRANT ROLE GITHUB_CI_ROLE TO USER SVC_GITHUB_CI;
+GRANT USAGE ON WAREHOUSE COMPUTE_WH TO ROLE GITHUB_CI_ROLE;
+GRANT USAGE, CREATE SCHEMA ON DATABASE DEMO_DB TO ROLE GITHUB_CI_ROLE;
 ```
 
-The defaults create a service user named `SVC_GITHUB_CI` and a role named `GITHUB_CI_ROLE` for the dbt CI workflow.
+Grant `GITHUB_CI_ROLE` whatever additional privileges your dbt project actually needs (`SELECT` on sources, `CREATE TABLE`/`CREATE VIEW` in the target schema, etc.) — the above is the minimum to get a connection working.
 
+### 2. Generate the RSA key pair
 
-### 2. External Access Integration (required for `dbt_utils`)
+The service user authenticates via **key-pair auth**, not a password. Generate the key pair once, keep the private key secret, and register only the public key with Snowflake.
+
+```bash
+# 1. Generate a 2048-bit RSA private key, encrypted with a passphrase (PKCS#8 format)
+openssl genrsa 2048 | openssl pkcs8 -topk8 -inform PEM -out rsa_key.p8
+# You'll be prompted twice to set/confirm the passphrase for this key.
+# Store that passphrase in the SNOWFLAKE_PRIVATE_KEY_PASSPHRASE GitHub secret.
+
+# 2. Derive the matching public key from it (will prompt for the passphrase above)
+openssl rsa -in rsa_key.p8 -pubout -out rsa_key.pub
+
+# 3. View both — you'll need these next
+cat rsa_key.p8    # -> paste the full contents (including BEGIN/END lines)
+                  #    into the SNOWFLAKE_PRIVATE_KEY GitHub secret
+cat rsa_key.pub   # -> the base64 body (without BEGIN/END lines) goes into
+                  #    the ALTER USER statement below
+```
+
+> Prefer no passphrase? Add `-nocrypt` to the end of the `pkcs8` command in step 1 and skip the `SNOWFLAKE_PRIVATE_KEY_PASSPHRASE` secret — but note this changes what `ci.yml` needs to pass through (see below).
+
+Register the public key against the service user — the value is the base64 body of `rsa_key.pub`, with the `-----BEGIN/END PUBLIC KEY-----` header/footer and all newlines stripped out:
+
+```sql
+USE ROLE USERADMIN; -- or ACCOUNTADMIN
+
+ALTER USER SVC_GITHUB_CI SET RSA_PUBLIC_KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...';
+```
+
+Confirm it registered correctly by comparing fingerprints:
+
+```sql
+DESC USER SVC_GITHUB_CI;
+-- check the RSA_PUBLIC_KEY_FP value
+```
+
+```bash
+# Local fingerprint, for comparison against Snowflake's SHA256:... output
+openssl rsa -pubin -in rsa_key.pub -outform DER | openssl dgst -sha256 -binary | openssl enc -base64
+```
+
+Once confirmed, paste `rsa_key.p8`'s full contents into the `SNOWFLAKE_PRIVATE_KEY` GitHub secret. **Do not commit `rsa_key.p8` or `rsa_key.pub` to the repo** — delete them locally once the secret is set, or generate/store them entirely outside the repo directory.
+
+To rotate the key later, generate a new pair, run `ALTER USER ... SET RSA_PUBLIC_KEY_2 = '...'` (Snowflake supports two active keys per user for zero-downtime rotation), update the GitHub secret, verify CI still authenticates, then unset the old key with `ALTER USER ... UNSET RSA_PUBLIC_KEY`.
+
+### 3. External Access Integration (required for `dbt_utils`)
+
 `packages.yml` pulls `dbt-labs/dbt_utils` from the dbt Package Hub. Because dbt Projects on Snowflake executes inside Snowflake's sandbox, Snowflake needs explicit network egress permission to fetch it. Run this once as `ACCOUNTADMIN` (or an equivalent role):
 
 ```sql
