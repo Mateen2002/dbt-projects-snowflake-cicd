@@ -47,18 +47,8 @@ jobs:
         with:
           cli-version: ${{ env.SNOWFLAKE_CLI_VERSION }}
 
-      
       - name: Test connection
         run: snow connection test -x
-
-      - name: Show dbt_project.yml as seen by CI (diagnostic)
-        working-directory: dbt
-        run: |
-          echo "---- Full contents of dbt_project.yml as checked out ----"
-          cat dbt_project.yml
-          echo "---- git info ----"
-          echo "Branch/ref: ${{ github.ref }}"
-          echo "Commit SHA: ${{ github.sha }}"
 
       - name: Render profiles.yml (literal values, no Jinja)
         working-directory: dbt
@@ -84,8 +74,6 @@ jobs:
                 threads: 8
                 client_session_keep_alive: false
           EOF
-          echo "---- Rendered profiles.yml (secrets auto-masked by GitHub) ----"
-          cat profiles.yml
 
       - name: Deploy validation dbt project object
         working-directory: dbt
@@ -133,12 +121,6 @@ jobs:
         with:
           cli-version: ${{ env.SNOWFLAKE_CLI_VERSION }}
 
-      - name: Ensure dev schema exists
-        env:
-          SNOWFLAKE_SCHEMA: ""
-        run: |
-          snow sql -q "CREATE SCHEMA IF NOT EXISTS \"$SNOWFLAKE_DATABASE\".\"DEMO_SCHEMA\"" -x
-
       - name: Render profiles.yml (literal values, no Jinja)
         working-directory: dbt
         run: |
@@ -163,8 +145,6 @@ jobs:
                 threads: 8
                 client_session_keep_alive: false
           EOF
-          echo "---- Rendered profiles.yml (secrets auto-masked by GitHub) ----"
-          cat profiles.yml
 
       - name: Deploy PR-scoped dbt project object
         working-directory: dbt
@@ -217,12 +197,6 @@ jobs:
         with:
           cli-version: ${{ env.SNOWFLAKE_CLI_VERSION }}
 
-      - name: Ensure prod schema exists
-        env:
-          SNOWFLAKE_SCHEMA: ""
-        run: |
-          snow sql -q "CREATE SCHEMA IF NOT EXISTS \"$SNOWFLAKE_DATABASE\".\"DEMO_SCHEMA\"" -x
-
       - name: Render profiles.yml (literal values, no Jinja)
         working-directory: dbt
         run: |
@@ -247,8 +221,6 @@ jobs:
                 threads: 8
                 client_session_keep_alive: false
           EOF
-          echo "---- Rendered profiles.yml (secrets auto-masked by GitHub) ----"
-          cat profiles.yml
 
       - name: Deploy production dbt project object (new version)
         working-directory: dbt
